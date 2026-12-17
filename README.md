@@ -183,3 +183,27 @@ python3 tools/noise_texture.py tr.json syrinx.wav -19   # souffle tenu : peigne,
   l'aigu dans la boucle (comme un tuyau), puis sa partie aiguë est modulée à chaque période.
   Mesuré avec la salle : peigne +8 à +10 dB vers 1–3 kHz, pulsation 0,08 à 0,13.
 
+
+### Trop régulier : la vie des notes et la variété des attaques
+
+Un son paraît synthétique quand il est trop régulier. Deux mesures de plus, sur les cinq
+flûtistes et sur le modèle rejouant exactement leurs notes :
+
+```sh
+python3 tools/fluct_analyze.py tr.json syrinx.wav -19   # fluctuations à l'intérieur des notes tenues
+```
+
+- **À l'intérieur des notes**, le niveau de la fondamentale, le timbre (H2-H1, H3-H1) et la
+  hauteur bougent sans cesse, lentement (< 3 Hz) comme vite (3–40 Hz) : niveau ±0,5 à 1,6 dB,
+  timbre ±1 à 3 dB selon les flûtistes. Le modèle était 2 à 4 fois trop stable, surtout en
+  traverso. Le souffle a maintenant des ondulations (1–5 Hz) et des fluctuations rapides, qui
+  s'installent au fil de la note (une note brève reste tenue), et souffler plus fort fait
+  légèrement monter la note. Défaut corrigé au passage : pendant une note tenue, le souffle
+  remontait vite mais redescendait avec la lenteur d'une fin de phrase, ce qui gommait ses creux.
+- **D'une attaque à l'autre**, la bouffée d'air varie de 4 à 8 dB et la couleur des premières
+  millisecondes de 4 à 9 dB (écarts interquartiles). Chaque attaque du modèle tire maintenant sa
+  force, sa couleur (plus claire ou plus ronde) et la vitesse d'arrivée de ses harmoniques.
+  Le traverso parle aussi plus vite (fondamentale en ~25 ms, réel 22).
+- **Liaisons** : la nouvelle note part en phase avec l'ancienne et le fondu est plus court ;
+  creux médian −2,8 dB (réel −3,3), sans les creux profonds qu'on entendait comme un hoquet.
+- Dispersion des niveaux note à note sur le BWV 1013 : identique au réel à 0,3 dB près.

@@ -207,3 +207,41 @@ python3 tools/fluct_analyze.py tr.json syrinx.wav -19   # fluctuations à l'int�
 - **Liaisons** : la nouvelle note part en phase avec l'ancienne et le fondu est plus court ;
   creux médian −2,8 dB (réel −3,3), sans les creux profonds qu'on entendait comme un hoquet.
 - Dispersion des niveaux note à note sur le BWV 1013 : identique au réel à 0,3 dB près.
+
+### « Un batteur derrière » : un modèle d'oreille, et la forme des fins de notes
+
+Toutes les mesures de souffle étaient au niveau des vrais flûtistes, et pourtant on entendait
+encore un balai sur une cymbale à chaque attaque. Une mesure de niveau dit *combien* de souffle il
+y a ; elle ne dit pas si l'oreille l'entend comme un bruit à part ou comme une partie de la note.
+D'où un petit modèle d'oreille :
+
+```sh
+python3 tools/noise_audibility.py tr.json syrinx.wav -19            # attaques des notes longues
+python3 tools/noise_audibility.py tr.json syrinx.wav -19 --toutes   # « bat-il au rythme des notes ? »
+```
+
+À chaque instant (trames de 23 ms, pas de 5 ms) et dans chaque bande critique (1 Bark), il sépare
+le souffle (les creux du spectre entre les raies) de la note (le reste), calcule ce que la note
+masque (étalement de Schroeder, indice de masquage d'un son tonal, masquage vers l'avant, seuil
+d'audition : le principe des codeurs MP3), et additionne ce qui dépasse. Pour chaque début de
+note, notes rapides comprises, il trace ce souffle audible de -50 à +80 ms.
+
+Ce qu'il a montré :
+
+- Les mesures précédentes ne regardaient que les notes **longues** ; or la plupart des notes
+  détachées sont rapides (637 sur 1018 dans le BWV), et chacune recevait la même bouffée. Chez
+  le modèle, le souffle audible restait bas puis jaillissait d'un coup au départ du son ; chez les
+  vrais flûtistes, il monte progressivement dès -40 ms et culmine dans le silence entre les notes.
+- La cause : **la forme de la fin des notes**. Une vraie note détachée s'éteint sur ses ~100
+  dernières ms (-7 à -20 dB) avant le coup de langue suivant, pendant que le souffle continue.
+  Celle du modèle restait pleine puis se coupait net en ~20 ms, avec la bouffée en plein dans ce
+  trou : un petit « tchk » à chaque note. Maintenant, elle s'éteint sur ~130 ms (-11 dB), le
+  souffle continue pendant le coup de langue (raccourci à 10 ms), et la bouffée est trois fois plus
+  discrète. Creux entre notes détachées : médiane -10,7 dB (réel -10,2), distribution identique.
+- Sur les 10 % de notes où le souffle « bat » le plus fort : 304 à 367 avant, 211 à 281 après,
+  pour 244 à 331 chez les vrais flûtistes.
+- Un bug du tour précédent : la couleur aléatoire de l'attaque (des aigus plus ou moins
+  brillants, censés s'effacer en 30 ms) revenait à pleine force à chaque note **liée**, soit un
+  éclair d'aigus jusqu'à +27 dB sur une liaison sur deux. Corrigé : 90e centile de l'éclair 4-12 kHz
+  aux liaisons 4,5 à 6,1 dB (réel 3,9 à 7,1). Corrigé aussi : une liaison qui tombait pendant le
+  fondu de la précédente (note liée très brève) coupait l'ancienne voix d'un coup (un clic).

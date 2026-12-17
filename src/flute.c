@@ -28,6 +28,10 @@
  *  - flute_room() : la salle commune à tous les rendus (réverbe à convolution).
  */
 #include "synth.h"
+#ifndef TONGUE_GAP
+#define TONGUE_GAP 0.010   /* silence du coup de langue entre deux notes détachées (s) : court, car la
+                            * note s'est déjà presque éteinte (REL_TAPER_*) */
+#endif
 #include "flute_table.h"
 #include "traverso_table.h"
 
@@ -195,7 +199,7 @@ void flute_articulate(FluteNote *notes, int n)
         if (i + 1 < n && notes[i + 1].slur && notes[i + 1].start - nominal_end < 0.02) {
             a->dur = notes[i + 1].start - a->start;
         } else {
-            double gap = fmin(0.022, 0.2 * a->dur); /* coup de langue doux, "du" plutôt que "tu" */
+            double gap = fmin(TONGUE_GAP, 0.2 * a->dur); /* coup de langue doux, "du" plutôt que "tu" */
             a->dur -= gap;
         }
     }
@@ -338,17 +342,35 @@ static void harm_levels(double m, double x, int H, double *out)
 #define TRAV_VIB_MIN_DUR 0.75 /* le traverso ne vibre que sur les notes vraiment longues */
 #endif
 #ifndef BURST
-#define BURST 3.5          /* bouffée d'air de l'attaque, relative au souffle tenu : mesuré +7 à +10 dB
-                            * vers 1–2 kHz, de moins en moins vers l'aigu, ~+1 dB au-delà de 6 kHz */
+#define BURST 1.0          /* bouffée d'air de l'attaque, relative au souffle tenu. Discrète : le
+                            * souffle s'entend surtout parce que la note d'avant s'est éteinte, pas
+                            * parce qu'il y en a plus (sinon : un « tchk » à chaque note, un batteur) */
 #endif
 #ifndef BURST_LEAD
 #define BURST_LEAD 0.030   /* le souffle de l'attaque précède le son de 10 à 40 ms (mesuré) */
+#endif
+#ifndef GAP_AIR
+#define GAP_AIR 0.9        /* pendant le coup de langue, le souffle continue presque entier */
+#endif
+#ifndef BURST_INTO
+#define BURST_INTO 0.25    /* la bouffée peut commencer pendant la fin (éteinte) de la note d'avant */
 #endif
 #ifndef BURST_RISE
 #define BURST_RISE 0.004   /* montée du souffle (pas de clic) */
 #endif
 #ifndef BURST_DECAY
 #define BURST_DECAY 0.030  /* il retombe au niveau tenu en ~40 ms */
+#endif
+#ifndef REL_TAPER_DB
+#define REL_TAPER_DB 11.0  /* une note détachée s'éteint avant le coup de langue suivant (mesuré sur
+                            * cinq flûtistes : -7 à -20 dB sur ses ~100 dernières ms) ; le souffle,
+                            * lui, ne faiblit pas */
+#endif
+#ifndef REL_TAPER_T
+#define REL_TAPER_T 0.13   /* durée de cette extinction (s)… */
+#endif
+#ifndef REL_TAPER_FRAC
+#define REL_TAPER_FRAC 0.55 /* …au plus cette fraction de la note */
 #endif
 #ifndef HARM_BUILD
 #define HARM_BUILD 0.35    /* harmonique k ~ (pression / pression tenue)^(HARM_BUILD * (k-1)) :
@@ -424,7 +446,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     SVF bu2 = { 0 }, bb1b = { 0 };
     double bu_lp = 0.0, bu_lp2 = 0.0;
     int burst_for = -1;
-    double burst_g = 1.0, atk_t = ATK_TIMBRE, hb = HARM_BUILD, atk_tilt = 0.0;
+    double burst_g = 1.0, atk_t = ATK_TIMBRE, hb = HARM_BUILD, atk_tilt = 0.0, tilt_t0 = -1.0;
     const double press_wave = g_timbre == FLUTE_TRAVERSO ? TRAV_PRESS_WAVE : PRESS_WAVE;
     const double press_jit = g_timbre == FLUTE_TRAVERSO ? TRAV_PRESS_JITTER : PRESS_JITTER;
     const double shimmer = g_timbre == FLUTE_TRAVERSO ? TRAV_SHIMMER : SHIMMER;
@@ -442,7 +464,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     const double cl_delay = (1.0 - a_cl) / a_cl; /* retard de groupe du passe-bas, en échantillons */
     int cur = -1;
     const double a_down = one_pole(0.013), a_lev = one_pole(0.002), a_reg = one_pole(0.008), a_hold = one_pole(0.008);
-    double nreg_s = 1.0, air_r_s = 0.5;
+    double nreg_s = 1.0, air_r_s = 0.5, pa_gap = 0.0;
     const double a_slow = one_pole(0.35), a_harm = one_pole(0.12), a_jit = one_pole(0.015), a_pjit = one_pole(0.02), a_pwave = one_pole(0.06);
 
     for (size_t i = 0; i < len; i++) {
@@ -450,10 +472,10 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
 
         /* mesuré sur cinq flûtistes : le souffle du coup de langue précède le son de 10 à
          * 40 ms (un "h" soufflé, puis la note parle) ; on le lance donc un peu en avance,
-         * sans empiéter sur plus de 60 % du silence qui précède */
+         * dans le silence qui précède et la fin déjà éteinte de la note d'avant */
         if (cur + 1 < n && burst_for != cur + 1 && !notes[cur + 1].slur) {
             double gap = cur >= 0 ? notes[cur + 1].start - (notes[cur].start + notes[cur].dur) : 1.0;
-            double lead = fmin(BURST_LEAD, 0.6 * fmax(gap, 0.0));
+            double lead = fmin(BURST_LEAD, 0.6 * fmax(gap, 0.0) + (cur >= 0 ? BURST_INTO * notes[cur].dur : 0.0));
             if (t >= notes[cur + 1].start - lead) {
                 burst_for = cur + 1;
                 burst_t = 0.0;
@@ -470,7 +492,10 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
                  * (un creux instantané faisait un clic) */
                 blip_drive = 1.0;
                 /* liaison : l'ancienne note continue de sonner et s'efface pendant le fondu */
-                if (P > 0.02 && !notes[cur].trill) {
+                /* (une liaison qui arrive pendant le fondu de la précédente — note liée très
+                 * brève — ne relance pas de fondu : l'ancienne voix aurait disparu d'un coup ;
+                 * la hauteur glisse alors en quelques ms, sans rupture de phase) */
+                if (P > 0.02 && !notes[cur].trill && xf <= 0.0) {
                     ph_o = ph;
                     f_o = 440.0 * pow(2.0, (m - 69.0) / 12.0);
                     H_o = MAX_H;
@@ -492,6 +517,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
                 atk_t = fmin(fmax(ATK_TIMBRE + ATK_VAR * gauss(), 0.2), 1.0);
                 hb = HARM_BUILD * exp(HB_VAR * gauss() - 0.5 * HB_VAR * HB_VAR);
                 atk_tilt = ATK_TILT_DB * gauss();
+                tilt_t0 = notes[cur].start;
             }
             /* attaque mesurée en concert : H1 monte de -20 à -3 dB en 22–45 ms ;
              * un peu plus lente dans le grave et sur les notes longues */
@@ -515,7 +541,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         double drift_p = wander(&w_press, a_slow);
 
         double target_m = nt ? nt->midi + tune : m;
-        double target_p = 0.0;
+        double target_p = 0.0, taper = 1.0;
         if (nt && sounding) {
             double tn = t - nt->start;
             double vib = 0.0, vib_a = 0.0;
@@ -544,6 +570,15 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             double pfl = unsteady * (PRESS_DRIFT * drift_p + live * (press_wave * wander(&w_pwave, a_pwave)
                                                                      + press_jit * wander(&w_pjit, a_pjit)));
             target_p = nt->dyn * reg * (1.0 + VIB_PRESS * vib_a + pfl);
+            /* note détachée suivie d'un coup de langue : elle s'éteint sur ses dernières ~130 ms
+             * (mesuré sur cinq flûtistes). Sans cela, la note restait pleine puis se coupait net
+             * en 20 ms, et le souffle se découvrait d'un coup dans ce trou : un petit « tchk »
+             * à chaque note, comme un balai sur une caisse claire */
+            if (cur + 1 < n && !notes[cur + 1].slur && !phrase_end) {
+                double T = fmin(REL_TAPER_T, REL_TAPER_FRAC * nt->dur);
+                double x = (tn - (nt->dur - T)) / T;
+                if (x > 0.0) taper = pow(10.0, -REL_TAPER_DB / 27.0 * (0.5 - 0.5 * cos(PI * fmin(x, 1.0))));
+            }
             target_m += PRESS_PITCH * pfl;
             target_m += vib_cents / 100.0 * vib + PITCH_DRIFT * drift_f;
             target_m += pitch_jit * wander(&w_jit, a_jit);
@@ -555,10 +590,16 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
          * (sinon elle gommait les creux du souffle et les notes longues devenaient trop stables) */
         int held = sounding && t - nt->start > 4.0 * tau_up;
         double a_rel = held ? a_hold : (phrase_end ? one_pole(REL_PHRASE) : a_down);
+        double target_pa = target_p;
+        /* coup de langue entre deux notes détachées : le son s'arrête, pas le souffle (mesuré :
+         * le bruit ne faiblit pas pendant le silence ; il y culmine juste avant la note suivante) */
+        if (nt && sounding) pa_gap = target_pa;
+        else if (nt && !phrase_end && cur + 1 < n) target_pa = pa_gap * GAP_AIR;
+        target_p *= taper;
         P += (target_p - P) * (target_p > P ? (held ? a_hold : one_pole(tau_up)) : a_rel);
         /* l'air : il s'installe avant le son (mesuré : le souffle ne faiblit pas pendant
          * l'attaque) et, en fin de phrase, il continue un peu après lui */
-        Pa += (target_p - Pa) * (target_p > Pa ? (held ? a_hold : one_pole(0.5 * tau_up))
+        Pa += (target_pa - Pa) * (target_pa > Pa ? (held ? a_hold : one_pole(0.5 * tau_up))
                                                : (held ? a_hold : (phrase_end ? one_pole(REL_AIR) : a_down)));
         blip += (blip_drive - blip) * one_pole(0.004);
         blip_drive *= 1.0 - one_pole(0.012);
@@ -580,15 +621,17 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             double reg = nt ? 0.82 + 0.3 * (nt->midi - 62.0) / 24.0 : 1.0;
             /* mesuré : dès les 25 premières ms, le timbre est presque celui de la note tenue */
             double Pt = Pe;
-            if (nt && sounding && nt->dyn * reg > Pe) Pt = Pe + atk_t * (nt->dyn * reg - Pe);
+            if (nt && sounding && nt->dyn * reg * taper > Pe) Pt = Pe + atk_t * (nt->dyn * reg * taper - Pe);
             harm_levels(m, (Pt / reg - 0.35) / 0.25, H, lev);
         }
         double tone = 0.0, build = 1.0;
         /* couleur propre à chaque attaque (plus claire ou plus ronde), qui s'estompe en ~30 ms */
-        double tilt = (nt && t >= nt->start) ? atk_tilt * exp(-(t - nt->start) / 0.03) : 0.0;
+        /* (comptée depuis le coup de langue, pas depuis la note en cours : elle revenait à pleine
+         * force à chaque note liée, un éclair d'aigus de 30 ms sur une liaison sur deux) */
+        double tilt = (tilt_t0 >= 0.0 && t >= tilt_t0 && t - tilt_t0 < 0.3) ? atk_tilt * exp(-(t - tilt_t0) / 0.03) : 0.0;
         for (int k = 0; k < H; k++) {
             double band = fmin(fmax((14000.0 - (k + 1) * f) / 3000.0, 0.0), 1.0) * build;
-            if (tilt != 0.0 && k > 0) band *= pow(10.0, tilt * (k < 3 ? k : 3) / 20.0);
+            if (tilt != 0.0 && k > 0) band *= pow(10.0, tilt * (k < 2 ? k : 2) / 20.0);
             build *= rk;
             /* lissage du gain complet : au changement de note, la hauteur (coupure 11–14 kHz)
              * et la nuance visée (montée des harmoniques) changent d'un coup ; un saut

@@ -34,19 +34,8 @@ int main(int argc, char **argv)
     Buffer b = buf_new(frames);
     flute_render(&b, notes, n);
     if (strchr(opt, 'r')) {
-        fx_highpass(&b, 110.0f);
-        Buffer send = buf_new(frames), wet = buf_new(frames);
-        size_t pre = (size_t)(0.028 * SR);
-        for (size_t i = pre; i < frames; i++) {
-            send.l[i] = b.l[i - pre];
-            send.r[i] = b.r[i - pre];
-        }
-        fx_highpass(&send, 200.0f);
-        fx_reverb(&send, &wet, 0.93f, 0.5f, 1.0f);
-        fx_lowpass(&wet, 7000.0f);
         Buffer mix = buf_new(frames);
-        buf_mix(&mix, &b, 0.8f);
-        buf_mix(&mix, &wet, 0.07f);
+        flute_room(&b, &mix);
         b = mix;
     }
     fx_normalize(&b, 0.9f);

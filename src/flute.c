@@ -9,8 +9,9 @@
  *    plus un fond doux coupé dans l'aigu.
  *  - Deux timbres : flûte moderne (Iowa) ou traverso baroque (enregistrement de BWV 1013),
  *    avec la justesse propre à chaque doigté du traverso.
- *  - Le coup de langue : la pression baisse puis remonte, avec une petite bouffée d'air ;
- *    le timbre de la note est là dès les premières millisecondes.
+ *  - Le coup de langue : la pression baisse puis remonte ; une petite bouffée d'air
+ *    (surtout 1–4 kHz) précède le son de quelques dizaines de ms, puis les harmoniques
+ *    s'installent, les aiguës un peu après les graves.
  *  - En fin de phrase, le son s'éteint en ~100 ms et l'air un peu après lui.
  *  - Les liaisons : l'ancienne note s'efface pendant que la nouvelle s'installe (~30 ms),
  *    sans réattaque ni glissando.
@@ -19,7 +20,10 @@
  *  - Le vibrato (~5.5 Hz, hauteur et intensité déphasées) n'arrive que sur les notes longues,
  *    et rarement sur le traverso.
  *  - Les trilles commencent sur la note supérieure et accélèrent.
- *  - Les inspirations sont audibles dans les silences.
+ *  - Les inspirations sont audibles (sourdes) dans les silences.
+ *  - Rien ne change d'un coup d'un échantillon à l'autre (gain des harmoniques, souffle) :
+ *    un saut s'entend comme un petit "tic" aigu.
+ *  - flute_room() : la salle commune à tous les rendus (réverbe à convolution).
  */
 #include "synth.h"
 #include "flute_table.h"
@@ -261,7 +265,8 @@ static void harm_levels(double m, double x, int H, double *out)
 #define NOISE_BROAD 0.02   /* souffle large bande */
 #endif
 #ifndef NOISE_LP
-#define NOISE_LP 5000.0f   /* coupure du souffle large bande */
+#define NOISE_LP 4500.0f   /* coupure (24 dB/oct) du souffle large bande : souffle tenu calé sur 4 flûtistes
+                            * jusqu'à 6 kHz, plus discret qu'eux au-delà (pas de "ts") */
 #endif
 /* traverso (enregistrement de BWV 1013) */
 #ifndef PITCH_JITTER
@@ -290,16 +295,31 @@ static void harm_levels(double m, double x, int H, double *out)
 #define TRAV_VIB_MIN_DUR 0.75 /* le traverso ne vibre que sur les notes vraiment longues */
 #endif
 #ifndef BURST
-#define BURST 1.6          /* bouffée d'air de l'attaque, relative au souffle tenu */
+#define BURST 3.5          /* bouffée d'air de l'attaque, relative au souffle tenu : mesuré +7 à +10 dB
+                            * vers 1–2 kHz, de moins en moins vers l'aigu, ~+1 dB au-delà de 6 kHz */
+#endif
+#ifndef BURST_LEAD
+#define BURST_LEAD 0.030   /* le souffle de l'attaque précède le son de 10 à 40 ms (mesuré) */
+#endif
+#ifndef BURST_RISE
+#define BURST_RISE 0.004   /* montée du souffle (pas de clic) */
+#endif
+#ifndef BURST_DECAY
+#define BURST_DECAY 0.030  /* il retombe au niveau tenu en ~40 ms */
+#endif
+#ifndef HARM_BUILD
+#define HARM_BUILD 0.35    /* harmonique k ~ (pression / pression tenue)^(HARM_BUILD * (k-1)) :
+                            * à l'attaque l'aigu arrive après le grave, il repart avant lui
+                            * (calé sur H2-H1 au tout début de la note, 4 flûtistes) */
 #endif
 #ifndef ATK_TIMBRE
 #define ATK_TIMBRE 0.7     /* 0 : le timbre suit la pression (attaque terne) ; 1 : timbre tenu d'emblée */
 #endif
 #ifndef REL_PHRASE
-#define REL_PHRASE 0.06    /* fin de phrase : le son s'éteint en ~60 ms (constante de temps)... */
+#define REL_PHRASE 0.085   /* fin de phrase : le son s'éteint en ~85 ms (constante de temps)... */
 #endif
 #ifndef REL_AIR
-#define REL_AIR 0.12       /* ...et l'air un peu après lui */
+#define REL_AIR 0.15       /* ...et l'air un peu après lui */
 #endif
 #ifndef NOISE_MODERN_HALL
 #define NOISE_MODERN_HALL 0.5 /* en salle, la flûte moderne souffle ~6 dB de moins que de près (Iowa) */
@@ -340,37 +360,59 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     const double vib_cents = trav ? TRAV_VIB_CENTS : VIB_CENTS, vib_rate = trav ? TRAV_VIB_RATE : VIB_RATE;
     double blip = 0.0, vib_ph = 0.0, tau_up = 0.03, burst_t = 1e9, Pa = 0.0;
     int phrase_end = 0;
-    SVF bu1 = { 0 };
-    double lev[MAX_H] = { 0 }, lev_s[MAX_H] = { 0 };
+    double pnom = 0.5;
+    SVF bu2 = { 0 }, bb1b = { 0 };
+    double bu_lp = 0.0, bu_lp2 = 0.0;
+    int burst_for = -1;
+    double lev[MAX_H] = { 0 }, lev_s[MAX_H] = { 0 }, amp_k[MAX_H] = { 0 }, blip_drive = 0.0;
     Wander w_pitch = { 0 }, w_press = { 0 }, w_vrate = { 0 }, w_vdepth = { 0 }, w_jit = { 0 }, w_harm[MAX_H + 1];
     memset(w_harm, 0, sizeof w_harm);
     SVF nz1 = { 0 }, nz2 = { 0 }, nz3 = { 0 }, bb1 = { 0 }, bb2 = { 0 }, inh1 = { 0 }, inh2 = { 0 };
     int cur = -1;
-    const double a_down = one_pole(0.013), a_lev = one_pole(0.002);
+    const double a_down = one_pole(0.013), a_lev = one_pole(0.002), a_reg = one_pole(0.008);
+    double nreg_s = 1.0, air_r_s = 0.5;
     const double a_slow = one_pole(0.35), a_harm = one_pole(0.12), a_jit = one_pole(0.015);
 
     for (size_t i = 0; i < len; i++) {
         double t = (double)i / SR;
+
+        /* mesuré sur cinq flûtistes : le souffle du coup de langue précède le son de 10 à
+         * 40 ms (un "h" soufflé, puis la note parle) ; on le lance donc un peu en avance,
+         * sans empiéter sur plus de 60 % du silence qui précède */
+        if (cur + 1 < n && burst_for != cur + 1 && !notes[cur + 1].slur) {
+            double gap = cur >= 0 ? notes[cur + 1].start - (notes[cur].start + notes[cur].dur) : 1.0;
+            double lead = fmin(BURST_LEAD, 0.6 * fmax(gap, 0.0));
+            if (t >= notes[cur + 1].start - lead) {
+                burst_for = cur + 1;
+                burst_t = 0.0;
+            }
+        }
 
         while (cur + 1 < n && t >= notes[cur + 1].start) {
             cur++;
             trill_ph = 0.0;
             tune = note_tuning(notes[cur].midi) + NOTE_TUNE_SD * gauss();
             if (notes[cur].slur) {
-                blip = 1.0;
+                /* petit creux de souffle au changement de doigté : il se creuse en quelques ms
+                 * (un creux instantané faisait un clic) */
+                blip_drive = 1.0;
                 /* liaison : l'ancienne note continue de sonner et s'efface pendant le fondu */
                 if (P > 0.02 && !notes[cur].trill) {
                     ph_o = ph;
                     f_o = 440.0 * pow(2.0, (m - 69.0) / 12.0);
                     H_o = MAX_H;
-                    memcpy(lev_o, lev_s, sizeof lev_o);
+                    /* l'ancienne note garde exactement ses amplitudes du moment (pas de saut) */
+                    memcpy(lev_o, amp_k, sizeof lev_o);
                     xf = 1.0;
                     m = notes[cur].midi + tune;
                     ph = rnd() * 0.5 + 0.5;
                 }
             } else {
                 if (P < 0.2) m = notes[cur].midi + tune - 0.12; /* attaque à peine par en dessous */
-                burst_t = 0.0; /* coup de langue : bouffée d'air (consonne "t"/"d") */
+                if (burst_for != cur) { /* coup de langue : bouffée d'air (consonne "t"/"d") */
+                    burst_for = cur;
+                    burst_t = 0.0;
+                }
             }
             /* attaque mesurée en concert : H1 monte de -20 à -3 dB en 22–45 ms ;
              * un peu plus lente dans le grave et sur les notes longues */
@@ -425,13 +467,19 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         m += (target_m - m) * one_pole(nt && nt->trill ? 0.0025 : 0.006);
         double a_rel = phrase_end ? one_pole(REL_PHRASE) : a_down;
         P += (target_p - P) * (target_p > P ? one_pole(tau_up) : a_rel);
-        /* l'air : même attaque, mais en fin de phrase il continue un peu après le son */
-        Pa += (target_p - Pa) * (target_p > Pa ? one_pole(tau_up) : (phrase_end ? one_pole(REL_AIR) : a_down));
-        blip *= 1.0 - one_pole(0.015);
-        double Pe = P * (1.0 - 0.08 * blip);
+        /* l'air : il s'installe avant le son (mesuré : le souffle ne faiblit pas pendant
+         * l'attaque) et, en fin de phrase, il continue un peu après lui */
+        Pa += (target_p - Pa) * (target_p > Pa ? one_pole(0.5 * tau_up) : (phrase_end ? one_pole(REL_AIR) : a_down));
+        blip += (blip_drive - blip) * one_pole(0.004);
+        blip_drive *= 1.0 - one_pole(0.012);
+        double Pe = P * (1.0 - 0.12 * blip);
         if (Pe < 0.0) Pe = 0.0;
 
         double f = 440.0 * pow(2.0, (m - 69.0) / 12.0);
+        /* pression rapportée à celle de la note tenue : < 1 pendant l'attaque et l'extinction */
+        if (nt && sounding) pnom = nt->dyn * (0.82 + 0.3 * (nt->midi - 62.0) / 24.0);
+        double r_t = fmin(fmax(Pe / pnom, 0.0), 1.0);
+        const double rk = pow(r_t, HARM_BUILD);
 
         /* spectre mesuré : position en nuance déduite du souffle (une attaque commence "pp") */
         /* toutes les harmoniques sont toujours calculées ; celles qui approchent de l'aigu
@@ -445,12 +493,17 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             if (nt && sounding && nt->dyn * reg > Pe) Pt = Pe + ATK_TIMBRE * (nt->dyn * reg - Pe);
             harm_levels(m, (Pt / reg - 0.35) / 0.25, H, lev);
         }
-        double tone = 0.0;
+        double tone = 0.0, build = 1.0;
         for (int k = 0; k < H; k++) {
-            lev_s[k] += (lev[k] - lev_s[k]) * a_lev; /* lissage : pas de crépitement */
-            double band = fmin(fmax((14000.0 - (k + 1) * f) / 3000.0, 0.0), 1.0);
-            double ak = band * lev_s[k] * (1.0 + SHIMMER * sqrt(k + 1.0) * wander(&w_harm[k + 1], a_harm));
-            if (band > 0.0) tone += ak * sin(2.0 * PI * fmod((k + 1) * ph, 1.0));
+            double band = fmin(fmax((14000.0 - (k + 1) * f) / 3000.0, 0.0), 1.0) * build;
+            build *= rk;
+            /* lissage du gain complet : au changement de note, la hauteur (coupure 11–14 kHz)
+             * et la nuance visée (montée des harmoniques) changent d'un coup ; un saut
+             * d'amplitude d'une harmonique aiguë s'entendrait comme un petit "tic" */
+            lev_s[k] += (band * lev[k] - lev_s[k]) * a_lev;
+            double ak = lev_s[k] * (1.0 + SHIMMER * sqrt(k + 1.0) * wander(&w_harm[k + 1], a_harm));
+            amp_k[k] = ak;
+            if (lev_s[k] > 1e-9) tone += ak * sin(2.0 * PI * fmod((k + 1) * ph, 1.0));
         }
         ph += f / SR;
         if (ph >= 1.0) ph -= 1.0;
@@ -459,10 +512,8 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         if (xf > 0.0) {
             double g_new = sin(0.5 * PI * (1.0 - xf)), g_old = cos(0.5 * PI * (1.0 - xf));
             double old = 0.0;
-            for (int k = 0; k < H_o; k++) {
-                double band = fmin(fmax((14000.0 - (k + 1) * f_o) / 3000.0, 0.0), 1.0);
-                if (band > 0.0) old += band * lev_o[k] * sin(2.0 * PI * fmod((k + 1) * ph_o, 1.0));
-            }
+            for (int k = 0; k < H_o; k++)
+                if (lev_o[k] != 0.0) old += lev_o[k] * sin(2.0 * PI * fmod((k + 1) * ph_o, 1.0));
             tone = tone * g_new + old * g_old;
             ph_o += f_o / SR;
             if (ph_o >= 1.0) ph_o -= 1.0;
@@ -470,35 +521,48 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         }
 
         /* souffle : surtout une turbulence étroite autour des premiers harmoniques,
-         * plus un fond doux coupé au-dessus de ~3.5 kHz (plus de "cymbale") */
+         * plus un fond doux coupé au-dessus de ~4.5 kHz (pas de "cymbale") */
         float w = rnd();
         double pitched = svf(&nz1, w, (float)f, 0.975f).bp * 0.05
                        + svf(&nz2, w, (float)(2.0 * f), 0.97f).bp * 0.035
                        + svf(&nz3, w, (float)(3.0 * f), 0.96f).bp * 0.02;
-        double broad = svf(&bb1, w, NOISE_LP, 0.29f).lp;
+        /* deux passe-bas en cascade : le souffle s'éteint vite au-dessus de ~6 kHz (pas de "ts") */
+        double broad = svf(&bb1b, (float)svf(&bb1, w, NOISE_LP, 0.4f).lp, NOISE_LP, 0.4f).lp;
         double broad_low = svf(&bb2, w, 1500.0f, 0.29f).lp;
         /* mesuré : le souffle relatif augmente avec la nuance (~+9 dB de pp à ff)
          * et diminue dans l'aigu */
-        double nreg = fmin(fmax(1.0 - (m - 66.0) * 0.03, 0.3), 1.0);
+        /* (lissés : la hauteur saute au début d'une note détachée, le souffle ne doit pas sauter) */
+        nreg_s += (fmin(fmax(1.0 - (m - 66.0) * 0.03, 0.3), 1.0) - nreg_s) * a_reg;
+        const double nreg = nreg_s;
         /* dans l'aigu, on garde la partie grave du souffle et on atténue le reste */
-        double broad_eff = broad * nreg + broad_low * (1.0 - nreg) * 1.6;
+        double broad_eff = (broad * nreg + broad_low * (1.0 - nreg) * 1.6) * 1.15;
         /* flûte moderne (Iowa) : le souffle relatif augmente avec la nuance ; traverso (BWV 1013) :
          * mesuré à peu près constant, donc il suit le son */
         double Pae = fmax(Pa, Pe);
         double air_k = trav ? pow(0.6, 2.5 - NOISE_EXP_TRAV) : NOISE_MODERN_HALL;
         double air_p = trav ? pow(Pae, NOISE_EXP_TRAV) * air_k : pow(Pae, 2.5) * air_k;
         /* traverso : mesuré ~6 dB moins soufflé que la flûte moderne dans le grave et le médium */
-        double air_r = trav ? 0.5 + 0.5 * fmin(fmax((m - 72.0) / 6.0, 0.0), 1.0) : 1.0;
+        air_r_s += ((trav ? 0.5 + 0.5 * fmin(fmax((m - 72.0) / 6.0, 0.0), 1.0) : 1.0) - air_r_s) * a_reg;
+        const double air_r = air_r_s;
         air_p *= air_r;
         double air = (pitched * NOISE_PITCHED * nreg + broad_eff * NOISE_BROAD) * air_p * 2.15;
-        /* bouffée d'air du coup de langue : mesurée +3 à +5 dB au-dessus du souffle tenu,
-         * pendant ~20 ms ; montée de 3 ms (pas de clic), bruit doux sans résonance */
-        if (burst_t < 0.08 && nt) {
-            double e = (1.0 - exp(-burst_t / 0.003)) * exp(-burst_t / 0.018);
-            double reg = 0.82 + 0.3 * (nt->midi - 62.0) / 24.0, Pn = nt->dyn * reg;
-            double sus = (trav ? pow(Pn, NOISE_EXP_TRAV) : pow(Pn, 2.5)) * air_k * air_r;
-            double bn = svf(&bu1, w, 3500.0f, 0.2f).lp;
-            air += (broad_eff * 0.6 + bn * 0.4) * NOISE_BROAD * 2.15 * sus * BURST * e * 2.0;
+        /* bouffée d'air du coup de langue (consonne "t"/"d") : elle commence avant le son,
+         * monte en 4 ms (pas de clic) et retombe en ~40 ms ; bruit doux sans résonance */
+        if (burst_t < 0.15 && burst_for >= 0) {
+            const FluteNote *bnt = &notes[burst_for];
+            double e = (1.0 - exp(-burst_t / BURST_RISE)) * exp(-burst_t / BURST_DECAY);
+            double reg = 0.82 + 0.3 * (bnt->midi - 62.0) / 24.0, Pn = bnt->dyn * reg;
+            /* niveau fixé par la note annoncée (elle commence avant que la hauteur ne change) */
+            double air_rb = trav ? 0.5 + 0.5 * fmin(fmax((bnt->midi - 72.0) / 6.0, 0.0), 1.0) : 1.0;
+            double sus = (trav ? pow(Pn, NOISE_EXP_TRAV) : pow(Pn, 2.5)) * air_k * air_rb;
+            /* spectre mesuré sur cinq flûtistes : celui du souffle tenu, +7 à +10 dB vers
+             * 1–2 kHz, un peu moins vers l'aigu (~-1.5 dB par bande) : c'est le même bruit,
+             * plus fort, légèrement assombri ; jamais plus aigu que le souffle tenu */
+            double bn = svf(&bu2, (float)broad, 500.0f, 0.29f).hp;
+            const double a_bu = 1.0 - exp(-2.0 * PI * 2500.0 / SR);
+            bu_lp += (bn - bu_lp) * a_bu;
+            bu_lp2 += (bu_lp - bu_lp2) * a_bu;
+            air += bu_lp2 * NOISE_BROAD * 2.15 * sus * BURST * e * 2.0;
         }
         burst_t += 1.0 / SR;
 
@@ -511,7 +575,9 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
                 if (w1 - w0 > 0.1 && t > w0 && t < w1) {
                     double x = (t - w0) / (w1 - w0);
                     double e = sin(PI * x) * (0.6 + 0.4 * x);
-                    inhale = (svf(&inh1, w, 1100.0f, 0.25f).bp * 0.8 + svf(&inh2, w, 2500.0f, 0.1f).lp * 0.15) * e * 0.035;
+                    /* inspiration : un souffle sourd et discret (aucun aigu : pas de "chhh") */
+                    double lo = svf(&inh2, (float)svf(&inh1, w, 900.0f, 0.3f).lp, 900.0f, 0.3f).lp;
+                    inhale = lo * e * 0.012;
                 }
             }
         }
@@ -519,4 +585,31 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         double out = pow(Pe, 1.35) * tone * 0.42 + air + inhale;
         buf_put(b, i, (float)out, (float)out);
     }
+}
+
+/* ---------- Salle ---------- */
+
+#define ROOM_RT60 2.6f   /* s aux médiums : fins de pièces des enregistrements, 2,5–3 s */
+#define ROOM_HF 6000.0f  /* la queue s'éteint vite au-dessus */
+#ifndef ROOM_WET
+#define ROOM_WET 0.24f   /* calé sur les creux entre notes détachées de BWV 1013 (médiane -10.2 dB) */
+#endif
+
+void flute_room(Buffer *dry, Buffer *mix)
+{
+    size_t frames = dry->len;
+    fx_highpass(dry, 110.0f);
+    Buffer send = buf_new(frames), wet = buf_new(frames);
+    size_t pre = (size_t)(0.028 * SR);
+    for (size_t i = pre; i < frames; i++) {
+        send.l[i] = dry->l[i - pre];
+        send.r[i] = dry->r[i - pre];
+    }
+    fx_highpass(&send, 200.0f);
+    fx_hall(&send, &wet, ROOM_RT60, ROOM_HF, 1013);
+    fx_lowpass(&wet, 7000.0f);
+    buf_mix(mix, dry, 0.8f);
+    buf_mix(mix, &wet, ROOM_WET);
+    buf_free(&send);
+    buf_free(&wet);
 }

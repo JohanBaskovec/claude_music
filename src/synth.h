@@ -79,6 +79,10 @@ void fx_highpass(Buffer *b, float hz);
 void fx_delay(Buffer *b, double sec_l, double sec_r, float feedback, float mix, float damp_hz);
 /* Réverbe type Freeverb : lit `in`, AJOUTE le signal mouillé dans `out`. */
 void fx_reverb(const Buffer *in, Buffer *out, float room, float damp, float width);
+/* Réverbe à convolution sur une salle synthétique (bruit à décroissance
+   exponentielle dépendant de la fréquence) : rt60 aux médiums en secondes,
+   hf = fréquence au-delà de laquelle la queue s'éteint vite. Ajoute dans out. */
+void fx_hall(const Buffer *in, Buffer *out, float rt60, float hf, uint32_t seed);
 /* Sidechain : baisse le volume à chaque kick (beats triés ou non). */
 void fx_duck(Buffer *b, const double *kick_beats, int n, float depth, double release_sec);
 /* Fondu de sortie entre deux frames ; tout est mis à zéro après `end`. */
@@ -169,5 +173,9 @@ int  flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *
  * puis durées jouées (legato dans les liaisons, coup de langue sinon). */
 void flute_articulate(FluteNote *notes, int n);
 void flute_render(Buffer *b, const FluteNote *notes, int n);
+/* Salle commune à tous les rendus de flûte (morceaux et outils de calibrage) :
+ * filtre le son sec (passe-haut 110 Hz) en place et écrit dans mix le son sec
+ * plus la réverbe (pré-délai 28 ms, salle synthétique de 2,6 s). */
+void flute_room(Buffer *dry, Buffer *mix);
 
 #endif

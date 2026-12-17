@@ -44,19 +44,8 @@ int main(int argc, char **argv)
     size_t frames = (size_t)((notes[n - 1].start + notes[n - 1].dur + 4.0) * SR);
     Buffer dry = buf_new(frames);
     flute_render(&dry, notes, n);
-    fx_highpass(&dry, 110.0f);
-    Buffer send = buf_new(frames), wet = buf_new(frames);
-    size_t pre = (size_t)(0.028 * SR);
-    for (size_t i = pre; i < frames; i++) {
-        send.l[i] = dry.l[i - pre];
-        send.r[i] = dry.r[i - pre];
-    }
-    fx_highpass(&send, 200.0f);
-    fx_reverb(&send, &wet, 0.93f, 0.5f, 1.0f);
-    fx_lowpass(&wet, 7000.0f);
     Buffer master = buf_new(frames);
-    buf_mix(&master, &dry, 0.8f);
-    buf_mix(&master, &wet, 0.07f);
+    flute_room(&dry, &master);
     fx_fade_out(&master, frames - (size_t)(1.5 * SR), frames);
     fx_normalize(&master, 0.89f);
     return wav_write(argv[3], &master);

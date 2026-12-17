@@ -18,12 +18,12 @@ Dépendances : un compilateur C et `ffmpeg` (seulement pour encoder le WAV en MP
 ```
 src/synth.h        API du moteur
 src/dsp.c          buffers, export WAV, tempo, oscillateurs (polyBLEP), filtre SVF, ADSR
-src/fx.c           delay ping-pong, réverbe Freeverb, sidechain, filtres, saturation,
-                   bitcrusher, arrêt de bande, mastering
+src/fx.c           delay ping-pong, réverbe Freeverb, réverbe à convolution (salle synthétique,
+                   FFT), sidechain, filtres, saturation, bitcrusher, arrêt de bande, mastering
 src/instruments.c  kick, snare, clap, hats, crash, riser, basse, nappe, cloche FM, lead, Karplus-Strong,
                    kit de break, ride, kick gabber, reese, 808, cordes, hoover
 src/sampler.c      relecture de tranches de buffers (découpe de breaks)
-src/flute.c        partition en texte (mini-notation) + modèle de flûte traversière
+src/flute.c        partition en texte (mini-notation) + modèle de flûte traversière + sa salle
 src/flute_table.h  spectre harmonique mesuré sur une flûte moderne (Iowa, généré)
 src/traverso_table.h  spectre et justesse mesurés sur un traverso (BWV 1013, généré)
 tools/             calibration de la flûte sur des enregistrements réels, lecteur de partition
@@ -129,9 +129,40 @@ python3 tools/sound_compare.py syrinx:snd.json:snd_model.json
 
 Ce que les cinq s'accordent à faire, et que le modèle fait désormais :
 
-- **Attaque** : une petite bouffée d'air (+3 à +5 dB au-dessus du souffle tenu, ~20 ms), et le
-  timbre de la note est là d'emblée (le modèle commençait terne, harmoniques en retard).
+- **Attaque** : une petite bouffée d'air au-dessus du souffle tenu (voir ci-dessous), et le
+  timbre de la note est là presque d'emblée (le modèle commençait terne, harmoniques en retard).
 - **Fin de phrase** : le son s'éteint en 90–140 ms, pas net, et l'air un peu après lui.
 - **Vibrato** (flûte moderne) : 5,3–5,7 Hz, ±11–14 cents, ±2–3 dB, installé en ~0,3 s, hauteur
   et intensité déphasées. Le traverso baroque ne vibre que sur quelques notes longues (12 %).
 - **Souffle** : en salle, la flûte moderne paraît ~6 dB moins soufflée que de près (Iowa).
+
+### La « cymbale » des attaques
+
+Remarque à l'écoute : chaque attaque évoquait une cymbale effleurée à la brosse. Quatre causes,
+trouvées en mesurant (`tools/attack_hf.py`, `tools/noise_floor.py`, `tools/attack_noise.py`) :
+
+```sh
+python3 tools/attack_noise.py tr.json syrinx.wav -19 --profil   # souffle d'attaque par bande, dans le temps
+python3 tools/noise_floor.py tr.json syrinx.wav -19             # souffle tenu vs fond des silences
+python3 tools/attack_hf.py tr.json syrinx.wav -19               # aigu des attaques vs note tenue
+```
+
+- **Un vrai clic** sur chaque note liée après une note détachée : le petit creux de souffle au
+  changement de doigté était instantané (impulsions 40 à 90 fois au-dessus du fond aigu).
+  Il se creuse désormais en quelques ms. Même traitement pour tout ce qui changeait d'un coup
+  au début d'une note : gain de chaque harmonique, souffle qui dépend du registre.
+- **Le souffle d'attaque était un bruit blanc** jusqu'à 14 kHz, déclenché avec le son. Chez
+  les cinq flûtistes, il *précède* le son de 10 à 40 ms (un « h » soufflé, puis la note parle),
+  culmine vers 1–2 kHz (+7 à +10 dB au-dessus du souffle tenu), puis décroît vers l'aigu :
+  +4 à +5 dB vers 4–6 kHz, +1 à +3 au-delà. Le modèle le reproduit bande par bande, en restant
+  sous les vrais flûtistes au-dessus de 6 kHz.
+- **La réverbe Freeverb sonnait métallique** : sa réponse impulsionnelle a peu de modes, très
+  étroits (fine structure du spectre ±18 dB, contre ±5,6 dB pour un vrai bruit), avec un RT60 de
+  4,7 s. Sur un souffle bref, la queue « chante » sur des fréquences discrètes. La flûte joue
+  maintenant dans une salle à convolution (`fx_hall`) : réponse impulsionnelle de bruit
+  gaussien (densité d'échos maximale dès le départ), gauche et droite indépendantes, RT60 de
+  2,6 s aux médiums (fins de pièces des enregistrements), plus court dans l'aigu. Son niveau est
+  calé sur les creux entre notes détachées du BWV 1013 (médiane −10,3 dB, réel −10,2).
+- **L'inspiration** entre les phrases était un souffle large bande : elle est désormais sombre
+  et discrète.
+

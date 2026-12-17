@@ -112,6 +112,141 @@ void fx_reverb(const Buffer *in, Buffer *out, float room, float damp, float widt
     for (int k = 0; k < 4; k++) { free(al[k].buf); free(ar[k].buf); }
 }
 
+/* ---------- Réverbe à convolution (salle synthétique) ----------
+ *
+ * Freeverb (ci-dessus) a peu de modes, très étroits : sur un souffle bref
+ * (l'attaque d'une flûte) sa queue « chante » sur des fréquences discrètes,
+ * d'où un chuintement métallique. Ici la réponse impulsionnelle est un
+ * bruit gaussien (densité d'échos maximale dès le départ), gauche et droite
+ * indépendantes, dont chaque fréquence décroît exponentiellement avec son
+ * propre temps de réverbération : rt60 aux médiums, un peu plus au grave,
+ * de moins en moins à l'aigu (absorption des parois et de l'air, coupure
+ * douce à hf Hz). Elle est fabriquée par synthèse spectrale (trames de
+ * phases aléatoires, fenêtre de Hann, recouvrement 4x), puis convoluée par
+ * FFT (recouvrement-addition ; G et D en un seul passage complexe). */
+
+static void fft(double *re, double *im, int n, int inverse)
+{
+    for (int i = 1, j = 0; i < n; i++) {
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+            double t = re[i]; re[i] = re[j]; re[j] = t;
+            t = im[i]; im[i] = im[j]; im[j] = t;
+        }
+    }
+    for (int len = 2; len <= n; len <<= 1) {
+        double a = 2.0 * PI / len * (inverse ? 1.0 : -1.0);
+        double wr = cos(a), wi = sin(a);
+        for (int i = 0; i < n; i += len) {
+            double cr = 1.0, ci = 0.0;
+            for (int k = 0; k < len / 2; k++) {
+                int p = i + k, q = p + len / 2;
+                double xr = re[q] * cr - im[q] * ci;
+                double xi = re[q] * ci + im[q] * cr;
+                re[q] = re[p] - xr; im[q] = im[p] - xi;
+                re[p] += xr;        im[p] += xi;
+                double t = cr * wr - ci * wi;
+                ci = cr * wi + ci * wr;
+                cr = t;
+            }
+        }
+    }
+    if (inverse)
+        for (int i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+}
+
+static uint32_t hall_rng;
+static double hall_gauss(void)
+{
+    double u, v;
+    do {
+        hall_rng ^= hall_rng << 13; hall_rng ^= hall_rng >> 17; hall_rng ^= hall_rng << 5;
+        u = (hall_rng + 0.5) / 4294967296.0;
+        hall_rng ^= hall_rng << 13; hall_rng ^= hall_rng >> 17; hall_rng ^= hall_rng << 5;
+        v = (hall_rng + 0.5) / 4294967296.0;
+    } while (u <= 0.0);
+    return sqrt(-2.0 * log(u)) * cos(2.0 * PI * v);
+}
+
+/* Temps de réverbération à la fréquence f. */
+static double hall_rt(double f, double rt60, double hf)
+{
+    return rt60 * (1.0 + 0.25 / (1.0 + (f / 200.0) * (f / 200.0))) / (1.0 + (f / hf) * (f / hf));
+}
+
+/* Réponse impulsionnelle d'un canal, énergie normalisée à 1. */
+static void hall_ir(double *h, int len, double rt60, double hf)
+{
+    enum { NF = 1024, HOP = NF / 4 };
+    double re[NF], im[NF], win[NF];
+    for (int i = 0; i < NF; i++) win[i] = 0.5 - 0.5 * cos(2.0 * PI * i / NF);
+    for (int i = 0; i < len; i++) h[i] = 0.0;
+    for (int m = 0; m * HOP - NF / 2 < len; m++) {
+        double tc = (double)m * HOP / SR;
+        for (int k = 0; k <= NF / 2; k++) {
+            double f = (double)k * SR / NF;
+            double a = exp(-6.907755 * tc / hall_rt(f, rt60, hf));
+            re[k] = a * hall_gauss();
+            im[k] = (k == 0 || k == NF / 2) ? 0.0 : a * hall_gauss();
+        }
+        for (int k = 1; k < NF / 2; k++) { re[NF - k] = re[k]; im[NF - k] = -im[k]; }
+        fft(re, im, NF, 1);
+        int o = m * HOP - NF / 2;
+        for (int i = 0; i < NF; i++)
+            if (o + i >= 0 && o + i < len) h[o + i] += re[i] * win[i];
+    }
+    /* montée progressive du champ diffus (~20 ms), puis énergie unité */
+    double e = 0.0;
+    for (int i = 0; i < len; i++) {
+        double t = (double)i / SR;
+        h[i] *= 1.0 - exp(-t / 0.02);
+        e += h[i] * h[i];
+    }
+    e = 1.0 / sqrt(e);
+    for (int i = 0; i < len; i++) h[i] *= e;
+}
+
+void fx_hall(const Buffer *in, Buffer *out, float rt60, float hf, uint32_t seed)
+{
+    hall_rng = seed ? seed : 1u;
+    int len = (int)(1.3 * rt60 * SR);          /* ~78 dB de décroissance aux médiums */
+    int N = 1;
+    while (N < 2 * len) N <<= 1;
+    int B = N - len + 1;                        /* échantillons d'entrée par bloc */
+    double *hr = malloc(sizeof(double) * N), *hi = malloc(sizeof(double) * N);
+    double *xr = malloc(sizeof(double) * N), *xi = malloc(sizeof(double) * N);
+    double *tmp = malloc(sizeof(double) * len);
+    for (int i = 0; i < N; i++) hr[i] = hi[i] = 0.0;
+    hall_ir(tmp, len, rt60, hf);
+    for (int i = 0; i < len; i++) hr[i] = tmp[i];
+    hall_ir(tmp, len, rt60, hf);
+    for (int i = 0; i < len; i++) hi[i] = tmp[i];
+    fft(hr, hi, N, 0);                          /* H = FFT(h_gauche + i h_droite) */
+
+    size_t n = in->len < out->len ? in->len : out->len;
+    for (size_t s = 0; s < n; s += (size_t)B) {
+        for (int i = 0; i < N; i++) {
+            size_t j = s + (size_t)i;
+            xr[i] = (i < B && j < n) ? 0.5 * (in->l[j] + in->r[j]) : 0.0;
+            xi[i] = 0.0;
+        }
+        fft(xr, xi, N, 0);
+        for (int i = 0; i < N; i++) {
+            double a = xr[i] * hr[i] - xi[i] * hi[i];
+            double b = xr[i] * hi[i] + xi[i] * hr[i];
+            xr[i] = a; xi[i] = b;
+        }
+        fft(xr, xi, N, 1);
+        for (int i = 0; i < N && s + (size_t)i < out->len; i++) {
+            out->l[s + i] += (float)xr[i];
+            out->r[s + i] += (float)xi[i];
+        }
+    }
+    free(hr); free(hi); free(xr); free(xi); free(tmp);
+}
+
 /* ---------- Sidechain ---------- */
 
 static int cmp_double(const void *a, const void *b)

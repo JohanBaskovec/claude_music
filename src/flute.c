@@ -422,7 +422,27 @@ static void harm_levels(double m, double x, int H, double *out)
 #define AIR_HF_EXP 0.75    /* ~ pression^0.75 : la note, elle, suit pression^1.35 */
 #endif
 #ifndef AIR_HF_SMOOTH
-#define AIR_HF_SMOOTH 0.04 /* (s) */
+#define AIR_HF_SMOOTH 0.01 /* (s) */
+#endif
+#ifndef HF_FOLLOW
+#define HF_FOLLOW 1.35     /* l'air aigu s'éteint avec la note détachée, dB pour dB (mesuré sur le vrai
+                            * traverso, bande 5–10 kHz : -8 à -10 dB sur la fin de note, comme elle) */
+#endif
+#ifndef ART_ALL
+#define ART_ALL 0.0        /* le reste du souffle (sous 5 kHz), lui, ne suit pas la fin de note : mesuré
+                            * sur le vrai traverso, 3–5 kHz ne baisse que de ~2 dB avant le coup de
+                            * langue (le suivre faisait -7 dB) */
+#endif
+#ifndef HF_CONS
+#define HF_CONS 11.0       /* le « t » du coup de langue dans l'aigu (traverso) : excès d'énergie au
+                            * départ de la note. Mesuré : +8 dB au moment où la note monte, +5.6 dB
+                            * 20 ms plus tard, +3.6 à 40 ms, ~0 après 80 ms (rapporté à la note) */
+#endif
+#ifndef HF_CONS_RISE
+#define HF_CONS_RISE 0.004
+#endif
+#ifndef HF_CONS_DECAY
+#define HF_CONS_DECAY 0.025 /* (s, en énergie) */
 #endif
 #ifndef NOISE_PULSE
 #define NOISE_PULSE 0.08   /* modulation du souffle aigu à chaque période (mesuré : ±4 à 16 %
@@ -470,7 +490,8 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     double pnom = 0.5;
     SVF bu2 = { 0 }, bb1b = { 0 }, ah1 = { 0 }, ah2 = { 0 }, ah3 = { 0 }, pres = { 0 };
     const double pres_g = (g_timbre == FLUTE_TRAVERSO ? pow(10.0, -TRAV_PRES_CUT / 20.0) : 1.0) - 1.0;
-    double pa_hf = 0.0, ah_lp = 0.0;
+    double pa_hf = 0.0, ah_lp = 0.0, hf_art = 1.0, taper_hold = 1.0, cons_t = 1e9;
+    const double a_hfart = one_pole(0.005), hf_cons = trav ? HF_CONS : 0.0;
     unsigned int ah_seed = 0x9E3779B9u; /* bruit propre à l'air aigu (indépendant du reste du souffle :
                                          * partager la même source creusait un trou vers 5–6 kHz,
                                          * là où les deux se recouvrent avec des phases différentes) */
@@ -549,6 +570,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
                 hb = HARM_BUILD * exp(HB_VAR * gauss() - 0.5 * HB_VAR * HB_VAR);
                 atk_tilt = ATK_TILT_DB * gauss();
                 tilt_t0 = notes[cur].start;
+                cons_t = 0.0;
             }
             /* attaque mesurée en concert : H1 monte de -20 à -3 dB en 22–45 ms ;
              * un peu plus lente dans le grave et sur les notes longues */
@@ -627,6 +649,17 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         if (nt && sounding) pa_gap = target_pa;
         else if (nt && !phrase_end && cur + 1 < n) target_pa = pa_gap * GAP_AIR;
         target_p *= taper;
+        /* l'air aigu suit la note : il s'éteint avec elle en fin de note détachée et reste bas
+         * pendant le coup de langue (mesuré sur le vrai traverso, bande 5–10 kHz, où il n'y a
+         * presque que du souffle). Immobile, il formait un sifflement de fond à part de la musique :
+         * un « bruit blanc ». L'ancienne mesure (souffle qui continue pendant le silence) lisait en
+         * fait la réverbération de la note entre ses harmoniques. */
+        {
+            double hf_t = 1.0;
+            if (nt && sounding) hf_t = pow(taper_hold = taper, HF_FOLLOW);
+            else if (nt && !phrase_end && cur + 1 < n) hf_t = pow(taper_hold, HF_FOLLOW);
+            hf_art += (hf_t - hf_art) * a_hfart;
+        }
         P += (target_p - P) * (target_p > P ? (held ? a_hold : one_pole(tau_up)) : a_rel);
         /* l'air : il s'installe avant le son (mesuré : le souffle ne faiblit pas pendant
          * l'attaque) et, en fin de phrase, il continue un peu après lui */
@@ -734,7 +767,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         /* traverso : la zone de présence (2.5–4.5 kHz, là où l'oreille est la plus sensible) avait
          * 2 à 5 dB de souffle de trop face au vrai flûtiste (BWV 1013) ; creux en cloche, Q ~1 */
         if (pres_g != 0.0) broad_eff += pres_g * svf(&pres, (float)broad_eff, PRES_HZ, 0.5f).bp;
-        double air = (pitched * NOISE_PITCHED * nreg + broad_eff * NOISE_BROAD) * air_p * 2.15;
+        double air = (pitched * NOISE_PITCHED * nreg + broad_eff * NOISE_BROAD) * air_p * 2.15 * pow(hf_art, ART_ALL);
         /* l'air aigu : au-dessus de ~5 kHz, le souffle d'une vraie flûte est un fond régulier
          * jusqu'à 13 kHz (mesuré sur cinq flûtistes, 15 à 25 dB de plus que ce qu'avait le
          * modèle). Sans lui, il ne restait que des harmoniques sur un fond vide : le son d'un MP3
@@ -750,7 +783,10 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             /* au-delà de ~12 kHz, il retombe vite (mesuré : -15 dB vers 15 kHz, -25 à -35 dB vers
              * 17–19 kHz) : un fond plat jusqu'à 20 kHz s'entendrait comme un sifflement */
             double ah = svf(&ah3, (float)svf(&ah2, (float)ah_lp, AIR_HF_TOP, 0.29f).lp, AIR_HF_TOP, 0.29f).lp;
-            air += ah * (1.0 + 0.6 * NOISE_PULSE * sin(2.0 * PI * ph)) * AIR_HF * pow(fmax(pa_hf, 0.0), AIR_HF_EXP);
+            /* le « t » : un souffle aigu qui part avec la note et retombe en ~60 ms */
+            double cons = cons_t < 0.3 ? (1.0 - exp(-cons_t / HF_CONS_RISE)) * exp(-cons_t / HF_CONS_DECAY) : 0.0;
+            double art = hf_art * sqrt(1.0 + hf_cons * cons);
+            air += ah * (1.0 + 0.6 * NOISE_PULSE * sin(2.0 * PI * ph)) * AIR_HF * pow(fmax(pa_hf, 0.0), AIR_HF_EXP) * art;
         }
         /* bouffée d'air du coup de langue (consonne "t"/"d") : elle commence avant le son,
          * monte en 4 ms (pas de clic) et retombe en ~40 ms ; bruit doux sans résonance */
@@ -771,6 +807,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             air += bu_lp2 * NOISE_BROAD * 2.15 * sus * BURST * burst_g * e * 2.0;
         }
         burst_t += 1.0 / SR;
+        cons_t += 1.0 / SR;
 
         double inhale = 0.0;
         if (cur + 1 < n && !sounding) {

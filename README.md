@@ -274,3 +274,26 @@ flûtistes ? (Bruit moins seuil de masquage, par bande critique, pendant les not
 morceaux), il avait 2 à 5 dB de souffle de trop entre 2,5 et 4,5 kHz : la zone où l'oreille est
 la plus sensible. Un creux en cloche (-7 dB à 3,6 kHz, Q ~1) sur le souffle du traverso, et
 seulement lui, le ramène au niveau du vrai flûtiste. La note n'est pas touchée.
+
+### « Encore clairement un bruit blanc » : un souffle qui ne bougeait pas
+
+Les niveaux étaient justes, mais pas le mouvement. Au-dessus de 5 kHz, il n'y a presque plus que du
+souffle : c'est là qu'on peut le suivre sans le confondre avec la note (`tools/breath_motion.py`,
+trajectoire autour de chaque attaque). Chez le vrai traverso, ce souffle aigu vit avec le jeu : il
+bondit de ~8 dB au coup de langue (le « t », +5,6 dB au-dessus de la note 20 ms après l'attaque,
+~0 après 80 ms), et il se creuse ou se relâche avec la fin de chaque note. Celui du modèle était
+plat d'un bout à l'autre de la phrase : un sifflement de fond, indépendant de la musique. C'est
+le principe même du « bruit blanc » entendu à part : l'oreille regroupe ce qui naît et meurt
+ensemble, et met de côté ce qui ne bouge pas.
+
+L'erreur venait d'une mesure précédente : « pendant le coup de langue, le souffle continue ». Elle
+lisait le bruit entre les harmoniques, où se loge aussi la réverbération de la note : en séparant
+le modèle en deux pistes (note seule, souffle seul), on voit que cette lecture n'est fiable
+qu'au-dessus de ~2,5 kHz. Désormais, l'air aigu s'éteint avec la note détachée (dB pour dB),
+reste bas pendant le coup de langue, et repart avec un court « t » au coup de langue suivant
+(traverso). Sous 5 kHz, le souffle ne change pas (mesuré : il ne baisse que de ~2 dB avant le coup
+de langue). Dans l'allemande, l'enveloppe du souffle aigu bougeait de 0,9 dB (échelle 80–320 ms) ;
+elle bouge maintenant de 2,9 dB, contre 3,8 chez le vrai flûtiste. Le souffle audible au rythme des
+notes reste sous celui des vrais flûtistes (pas de retour du « batteur »), et le souffle des
+attaques du traverso se rapproche du vrai (médiane 4,5 dB, réel 5,4 ; avant : ~2).
+

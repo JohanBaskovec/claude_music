@@ -177,3 +177,58 @@ void fx_master(Buffer *b, float target_rms, float ceiling)
         }
     }
 }
+
+/* ---------- Destruction ---------- */
+
+void fx_drive(Buffer *b, float drive, float mix)
+{
+    float norm = 1.0f / tanhf(drive);
+    for (size_t i = 0; i < b->len; i++) {
+        b->l[i] += mix * (tanhf(b->l[i] * drive) * norm - b->l[i]);
+        b->r[i] += mix * (tanhf(b->r[i] * drive) * norm - b->r[i]);
+    }
+}
+
+void fx_crush(Buffer *b, size_t start, size_t end, int bits, int hold)
+{
+    if (end > b->len) end = b->len;
+    float q = (float)(1 << (bits - 1));
+    float hl = 0.0f, hr = 0.0f;
+    for (size_t i = start; i < end; i++) {
+        if ((i - start) % (size_t)hold == 0) {
+            hl = roundf(b->l[i] * q) / q;
+            hr = roundf(b->r[i] * q) / q;
+        }
+        b->l[i] = hl;
+        b->r[i] = hr;
+    }
+}
+
+void fx_tapestop(Buffer *b, size_t start, size_t len)
+{
+    if (start >= b->len) return;
+    if (start + len > b->len) len = b->len - start;
+    float *cl = malloc(sizeof(float) * len), *cr = malloc(sizeof(float) * len);
+    for (size_t i = 0; i < len; i++) {
+        cl[i] = b->l[start + i];
+        cr[i] = b->r[start + i];
+    }
+    double pos = 0.0;
+    for (size_t i = 0; i < len; i++) {
+        double x = (double)i / (double)len;
+        double speed = (1.0 - x) * (1.0 - x);
+        size_t k = (size_t)pos;
+        float fr = (float)(pos - (double)k);
+        float l = 0.0f, r = 0.0f;
+        if (k + 1 < len) {
+            l = cl[k] + fr * (cl[k + 1] - cl[k]);
+            r = cr[k] + fr * (cr[k + 1] - cr[k]);
+        }
+        float g = x > 0.9 ? (float)((1.0 - x) / 0.1) : 1.0f;
+        b->l[start + i] = l * g;
+        b->r[start + i] = r * g;
+        pos += speed;
+    }
+    free(cl);
+    free(cr);
+}

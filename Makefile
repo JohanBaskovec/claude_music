@@ -4,7 +4,7 @@ CFLAGS  ?= -O2 -std=gnu11 -Wall -Wextra
 CFLAGS  += -Isrc
 LDLIBS  = -lm
 
-ENGINE  = src/dsp.c src/fx.c src/instruments.c
+ENGINE  = src/dsp.c src/fx.c src/instruments.c src/sampler.c
 SONGS   = $(basename $(notdir $(wildcard songs/*.c)))
 
 all: $(SONGS:%=out/%.mp3)

@@ -277,13 +277,21 @@ static void harm_levels(double m, double x, int H, double *out)
 #define TRAV_PRESS_WAVE 0.14
 #endif
 #ifndef TRAV_PRESS_JITTER
-#define TRAV_PRESS_JITTER 0.16
+#define TRAV_PRESS_JITTER 0.30 /* mesuré dans la note (BWV 1013) : H1 bouge de ~1.5–2 dB, la hauteur de ~9 cents en rapide */
 #endif
 #ifndef PRESS_PITCH
 #define PRESS_PITCH 0.25   /* souffler plus fort fait monter la note (demi-ton par +100 % de souffle) */
 #endif
 #ifndef MOD_PITCH_JITTER
 #define MOD_PITCH_JITTER 0.04 /* instabilité rapide de hauteur, flûte moderne (demi-tons) */
+#endif
+#ifndef TRAV_FLUTTER
+#define TRAV_FLUTTER 0.12  /* le timbre du traverso frémit aussi vite (3–40 Hz) : mesuré dans la note
+                            * (BWV 1013), H2-H1 et H3-H1 bougent de ~2 dB ; le modèle, 3 fois moins
+                            * (timbre figé = son de synthé) */
+#endif
+#ifndef FLUTTER_TAU
+#define FLUTTER_TAU 0.012  /* (s) */
 #endif
 #ifndef TRAV_SHIMMER
 #define TRAV_SHIMMER 0.20  /* le timbre du traverso bouge plus (H2-H1, H3-H1 : ±2 à 3 dB) */
@@ -504,8 +512,10 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     const double shimmer = g_timbre == FLUTE_TRAVERSO ? TRAV_SHIMMER : SHIMMER;
     const double pitch_jit = g_timbre == FLUTE_TRAVERSO ? PITCH_JITTER : MOD_PITCH_JITTER;
     double lev[MAX_H] = { 0 }, lev_s[MAX_H] = { 0 }, amp_k[MAX_H] = { 0 }, blip_drive = 0.0;
-    Wander w_pitch = { 0 }, w_press = { 0 }, w_vrate = { 0 }, w_vdepth = { 0 }, w_jit = { 0 }, w_pjit = { 0 }, w_pwave = { 0 }, w_harm[MAX_H + 1];
+    Wander w_pitch = { 0 }, w_press = { 0 }, w_vrate = { 0 }, w_vdepth = { 0 }, w_jit = { 0 }, w_pjit = { 0 }, w_pwave = { 0 }, w_harm[MAX_H + 1], w_flut[MAX_H + 1];
     memset(w_harm, 0, sizeof w_harm);
+    memset(w_flut, 0, sizeof w_flut);
+    const double flutter = g_timbre == FLUTE_TRAVERSO ? TRAV_FLUTTER : 0.0, a_flut = one_pole(FLUTTER_TAU);
     SVF nz1 = { 0 }, nz2 = { 0 }, nz3 = { 0 }, bb1 = { 0 }, bb2 = { 0 }, inh1 = { 0 }, inh2 = { 0 }, pu1 = { 0 };
     enum { CB = 2048 };
     double cbuf[CB] = { 0 }, comb_lp = 0.0;
@@ -701,7 +711,8 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
              * et la nuance visée (montée des harmoniques) changent d'un coup ; un saut
              * d'amplitude d'une harmonique aiguë s'entendrait comme un petit "tic" */
             lev_s[k] += (band * lev[k] - lev_s[k]) * a_lev;
-            double ak = lev_s[k] * (1.0 + shimmer * sqrt(k + 1.0) * wander(&w_harm[k + 1], a_harm));
+            double ak = lev_s[k] * (1.0 + shimmer * sqrt(k + 1.0) * wander(&w_harm[k + 1], a_harm)
+                                    + (flutter > 0.0 ? flutter * sqrt(k + 1.0) * wander(&w_flut[k + 1], a_flut) : 0.0));
             amp_k[k] = ak;
             if (lev_s[k] > 1e-9) tone += ak * sin(2.0 * PI * fmod((k + 1) * ph, 1.0));
         }
@@ -838,6 +849,13 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
 #define ROOM_WET 0.24f   /* calé sur les creux entre notes détachées de BWV 1013 (médiane -10.2 dB) */
 #endif
 
+#ifndef ROOM_RUMBLE
+#define ROOM_RUMBLE 0.95f
+#endif
+#ifndef ROOM_RUMBLE_TAU
+#define ROOM_RUMBLE_TAU 1.5 /* (s) il suit le jeu, pas les notes */
+#endif
+
 void flute_room(Buffer *dry, Buffer *mix)
 {
     size_t frames = dry->len;
@@ -853,6 +871,26 @@ void flute_room(Buffer *dry, Buffer *mix)
     fx_lowpass(&wet, 7000.0f);
     buf_mix(mix, dry, 0.8f);
     buf_mix(mix, &wet, ROOM_WET);
+    /* le grave de la prise : un grondement sourd (20–150 Hz) tant que le flûtiste joue — l'air de
+     * la salle, le souffle qui atteint le micro. Mesuré sur le vrai traverso : -29 dB sous la note
+     * (bande 300–2500 Hz), régulier, sans lien avec chaque note ; il s'efface dans les silences.
+     * Sans lui, rien sous la note la plus grave : un son « hors sol », sans poids */
+    if (ROOM_RUMBLE > 0.0f) {
+        SVF hp = { 0 }, lp = { 0 };
+        double pw = 0.0;
+        const double a_pw = 1.0 - exp(-1.0 / (ROOM_RUMBLE_TAU * SR));
+        unsigned int sd = 0x2545F491u;
+        for (size_t i = 0; i < frames; i++) {
+            double d = 0.5 * (dry->l[i] + dry->r[i]);
+            pw += (d * d - pw) * a_pw;
+            sd ^= sd << 13; sd ^= sd >> 17; sd ^= sd << 5;
+            float w = (float)(sd * (2.0 / 4294967296.0) - 1.0);
+            float r = svf(&lp, svf(&hp, w, 20.0f, 0.29f).hp, 110.0f, 0.29f).lp;
+            float v = (float)(r * sqrt(pw) * ROOM_RUMBLE);
+            mix->l[i] += v;
+            mix->r[i] += v;
+        }
+    }
     buf_free(&send);
     buf_free(&wet);
 }

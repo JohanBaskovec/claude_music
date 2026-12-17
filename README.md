@@ -297,3 +297,19 @@ elle bouge maintenant de 2,9 dB, contre 3,8 chez le vrai flûtiste. Le souffle a
 notes reste sous celui des vrais flûtistes (pas de retour du « batteur »), et le souffle des
 attaques du traverso se rapproche du vrai (médiane 4,5 dB, réel 5,4 ; avant : ~2).
 
+### « Le grave est très faible, ça fait encore un peu synthé »
+
+Écouté côte à côte avec le vrai traverso (même passage, même volume) :
+
+- **Le grave.** Sous la note la plus grave, le vrai enregistrement n'est pas vide : un grondement
+  sourd, 20–150 Hz, à ~-29 dB sous la note, régulier, présent tant que le flûtiste joue et sans
+  lien avec chaque note (l'air de la salle, le souffle qui atteint le micro). Le modèle n'avait rien
+  sous ~250 Hz (-47 dB) : un son « hors sol », sans poids. La salle du modèle (`flute_room`) ajoute
+  maintenant ce grondement, au niveau mesuré (-28,6 dB), qui suit le jeu lentement (~1,5 s).
+- **Le timbre figé.** À l'intérieur d'une note, l'équilibre des harmoniques du vrai traverso bouge
+  sans cesse (H2-H1, H3-H1 : ~2 dB, 3 à 40 Hz) ; celui du modèle, sans la salle, bougeait 3 fois
+  moins (~0,5 dB). Un timbre immobile est une signature de synthétiseur. Chaque harmonique a
+  désormais son propre frémissement rapide (traverso), et le souffle fluctue un peu plus vite :
+  dans la note, hauteur 4,5 / 7,6 / 9,1 cents (réel 3,5 / 7,1 / 9,9), H2-H1 1,7 dB au rythme du
+  vibrato et 2,2 dB plus vite (réel 2,3 et 2,1).
+

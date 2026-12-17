@@ -14,6 +14,7 @@
  *  - Les inspirations sont audibles dans les silences.
  */
 #include "synth.h"
+#include "flute_table.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -31,6 +32,7 @@ void score_init(ScoreState *st, double bpm, double start_sec)
     st->dur = 0.25;
     st->stretch = 1.0;
     st->dyn = 0.6f;
+    st->vib = 1.0f;
     st->bar = 1;
 }
 
@@ -47,6 +49,7 @@ int flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *o
     for (char *tok = strtok(copy, " \t\n"); tok; tok = strtok(NULL, " \t\n")) {
         if (tok[0] == '@') { st->dyn = (float)atof(tok + 1); continue; }
         if (tok[0] == '*') { st->stretch = atof(tok + 1); continue; }
+        if (tok[0] == '~' && tok[1] == 'v') { st->vib = (float)atof(tok + 2); continue; }
         if (tok[0] == '|') {
             if (!is_on(st->pos, 4.0))
                 fprintf(stderr, "partition : mesure %d incomplète (position %.3f noires)\n", st->bar, st->pos);
@@ -103,6 +106,7 @@ int flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *o
             fn->dyn = st->dyn * dyn_scale * (on_bar ? 1.06f : on_beat ? 1.03f : 1.0f);
             fn->slur = st->in_slur && !breath;
             fn->trill = trill;
+            fn->vib = st->vib;
             if (slur_start) st->in_slur = 1;
             if (slur_end) st->in_slur = 0;
         } else {
@@ -134,15 +138,77 @@ void flute_articulate(FluteNote *notes, int n)
 
 #define MAX_H 18
 
+/* Niveaux harmoniques mesurés (table de l'Iowa), interpolés en hauteur et en nuance.
+ * x : 0 = pp, 1 = mf, 2 = ff. Les harmoniques au-delà de la table décroissent de 6 dB. */
+static void harm_levels(double m, double x, int H, double *out)
+{
+    double fm = m - FT_MIDI_LO;
+    if (fm < 0) fm = 0;
+    if (fm > FT_MIDI_HI - FT_MIDI_LO) fm = FT_MIDI_HI - FT_MIDI_LO;
+    int i0 = (int)fm;
+    if (i0 >= FT_MIDI_HI - FT_MIDI_LO) i0 = FT_MIDI_HI - FT_MIDI_LO - 1;
+    double fi = fm - i0;
+    if (x < 0) x = 0;
+    if (x > 2) x = 2;
+    int d0 = x >= 1.0 ? 1 : 0;
+    double fx = x - d0;
+    double norm = 0.0;
+    for (int k = 0; k < H; k++) {
+        double db;
+        if (k < FT_NH) {
+            double a = flute_harm_db[d0][i0][k] * (1 - fi) + flute_harm_db[d0][i0 + 1][k] * fi;
+            double b = flute_harm_db[d0 + 1][i0][k] * (1 - fi) + flute_harm_db[d0 + 1][i0 + 1][k] * fi;
+            db = a * (1 - fx) + b * fx;
+        } else {
+            db = out[FT_NH - 1] - 6.0 * (k - FT_NH + 1);
+        }
+        out[k] = db;
+    }
+    for (int k = 0; k < H; k++) {
+        out[k] = pow(10.0, out[k] / 20.0);
+        norm += out[k] * out[k];
+    }
+    norm = 1.0 / sqrt(norm); /* énergie totale constante : le volume dépend du souffle, pas du timbre */
+    for (int k = 0; k < H; k++) out[k] *= norm;
+}
+
+/* Réglages calibrés sur les enregistrements (tools/flute_compare.sh) */
+#ifndef VIB_CENTS
+#define VIB_CENTS 19.0     /* ampleur du vibrato en hauteur (cents, crête) */
+#endif
+#ifndef VIB_PRESS
+#define VIB_PRESS 0.36     /* ampleur du vibrato en souffle */
+#endif
+#ifndef PITCH_DRIFT
+#define PITCH_DRIFT 0.03   /* dérive lente de justesse (demi-tons) */
+#endif
+#ifndef PRESS_DRIFT
+#define PRESS_DRIFT 0.04   /* dérive lente du souffle */
+#endif
+#ifndef SHIMMER
+#define SHIMMER 0.09       /* fluctuation propre de chaque harmonique */
+#endif
+#ifndef NOISE_PITCHED
+#define NOISE_PITCHED 0.15 /* turbulence autour des harmoniques */
+#endif
+#ifndef NOISE_BROAD
+#define NOISE_BROAD 0.02   /* souffle large bande */
+#endif
+#ifndef NOISE_LP
+#define NOISE_LP 5000.0f   /* coupure du souffle large bande */
+#endif
+
 static double one_pole(double tau) { return 1.0 - exp(-1.0 / (tau * SR)); }
 
-/* Bruit "lent" : marche aléatoire lissée, centrée sur 0, amplitude ~±1. */
+/* Bruit "lent" : bruit blanc passé dans deux filtres passe-bas, puis remis à un
+ * écart-type de 1. Pour deux pôles identiques de coefficient a (petit), la variance
+ * de sortie vaut ~a/4 fois celle de l'entrée (rnd : écart-type 1/sqrt(3)). */
 typedef struct { double s1, s2; } Wander;
 static double wander(Wander *w, double a)
 {
-    w->s1 += a * (rnd() * 3.0 - w->s1);
+    w->s1 += a * (rnd() - w->s1);
     w->s2 += a * (w->s1 - w->s2);
-    return w->s2;
+    return w->s2 * sqrt(3.0) / sqrt(a / 4.0);
 }
 
 void flute_render(Buffer *b, const FluteNote *notes, int n)
@@ -152,12 +218,13 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     if (len > b->len) len = b->len;
 
     double ph = 0.0, m = notes[0].midi, P = 0.0, trill_ph = 0.0;
-    double puff = 0.0, puff_in = 0.0, blip = 0.0, vib_ph = 0.0;
+    double blip = 0.0, vib_ph = 0.0, tau_up = 0.03;
+    double lev[MAX_H] = { 0 }, lev_s[MAX_H] = { 0 };
     Wander w_pitch = { 0 }, w_press = { 0 }, w_vrate = { 0 }, w_vdepth = { 0 }, w_harm[MAX_H + 1];
     memset(w_harm, 0, sizeof w_harm);
-    SVF nz1 = { 0 }, nz2 = { 0 }, nz3 = { 0 }, bb1 = { 0 }, bb2 = { 0 }, pf = { 0 }, inh1 = { 0 }, inh2 = { 0 };
+    SVF nz1 = { 0 }, nz2 = { 0 }, nz3 = { 0 }, bb1 = { 0 }, bb2 = { 0 }, inh1 = { 0 }, inh2 = { 0 };
     int cur = -1;
-    const double a_up = one_pole(0.022), a_down = one_pole(0.013);
+    const double a_down = one_pole(0.013), a_lev = one_pole(0.002);
     const double a_slow = one_pole(0.35), a_harm = one_pole(0.12);
 
     for (size_t i = 0; i < len; i++) {
@@ -169,9 +236,15 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             if (notes[cur].slur) {
                 blip = 1.0;
             } else {
-                puff = 1.0;
-                puff_in = 0.0;
                 if (P < 0.2) m = notes[cur].midi - 0.12; /* attaque à peine par en dessous */
+            }
+            /* attaque mesurée : lente sur une note isolée, vive dans un trait rapide */
+            {
+                /* lente dans le grave, vive dans l'aigu ; ne joue que sur les notes longues */
+                double regf = fmin(fmax(2.2 - (notes[cur].midi - 60.0) * 0.07, 0.3), 2.4);
+                double longness = fmin(fmax((notes[cur].dur - 0.3) / 0.7, 0.0), 1.0);
+                regf = 1.0 + (regf - 1.0) * longness;
+                tau_up = fmax(fmin(fmax(0.1 * notes[cur].dur, 0.018), 0.06) * regf, 0.012);
             }
         }
 
@@ -192,44 +265,41 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
                     trill_ph += (7.5 + 6.0 * x / 0.78) / SR;
                     if (((int)trill_ph) % 2 == 0) target_m = nt->midi + nt->trill;
                 }
-            } else if (nt->dur > 0.42) {
-                /* vibrato irrégulier, comme celui d'un humain : vitesse et ampleur qui flottent */
-                double depth = fmin(fmax((tn - 0.25) / 0.6, 0.0), 1.0);
-                depth *= 0.8 + 0.25 * wander(&w_vdepth, a_slow);
-                vib_ph += (5.0 + 0.4 * wander(&w_vrate, a_slow)) / SR;
+            } else if (nt->dur > 0.42 && nt->vib > 0.0f) {
+                /* vibrato mesuré : ~4.75 Hz, ±14 cents, ±2.3 dB ; vitesse et ampleur qui flottent */
+                double depth = fmin(fmax((tn - 0.25) / 0.6, 0.0), 1.0) * nt->vib;
+                depth *= 0.85 + 0.2 * wander(&w_vdepth, a_slow);
+                vib_ph += (4.75 + 0.3 * wander(&w_vrate, a_slow)) / SR;
                 vib = depth * sin(2.0 * PI * vib_ph);
             }
             double reg = 0.82 + 0.3 * (nt->midi - 62.0) / 24.0;
-            target_p = nt->dyn * reg * (1.0 + 0.06 * vib + 0.025 * drift_p);
-            target_m += 0.035 * vib + 0.03 * drift_f;
+            /* plus on joue doucement, moins le souffle est stable */
+            double unsteady = fmin(pow(0.6 / fmax(nt->dyn, 0.2), 2.0), 3.0);
+            target_p = nt->dyn * reg * (1.0 + VIB_PRESS * vib + PRESS_DRIFT * unsteady * drift_p);
+            target_m += VIB_CENTS / 100.0 * vib + PITCH_DRIFT * drift_f;
         }
 
         m += (target_m - m) * one_pole(nt && nt->trill ? 0.0025 : 0.006);
-        P += (target_p - P) * (target_p > P ? a_up : a_down);
+        P += (target_p - P) * (target_p > P ? one_pole(tau_up) : a_down);
         blip *= 1.0 - one_pole(0.015);
-        puff *= 1.0 - one_pole(0.03);
-        puff_in += (1.0 - puff_in) * one_pole(0.004);
         double Pe = P * (1.0 - 0.08 * blip);
         if (Pe < 0.0) Pe = 0.0;
 
         double f = 440.0 * pow(2.0, (m - 69.0) / 12.0);
 
-        /* spectre recalculé à chaque échantillon (pas de paliers -> pas de crépitement) ;
-         * chaque harmonique "respire" un peu indépendamment des autres */
-        double slope = 0.62 + (m - 62.0) * 0.048 - 0.9 * (Pe - 0.55);
-        if (slope < 0.3) slope = 0.3;
-        if (slope > 2.6) slope = 2.6;
-        double r = exp(-slope);
+        /* spectre mesuré : position en nuance déduite du souffle (une attaque commence "pp") */
         int H = (int)(12000.0 / f);
         if (H > MAX_H) H = MAX_H;
         if (H < 1) H = 1;
-        double h2_boost = 1.0 + 0.6 * fmax(0.0, (70.0 - m) / 8.0);
-        double tone = 0.0, a = 1.0;
-        for (int k = 1; k <= H; k++) {
-            double ak = a * (k == 2 ? h2_boost : 1.0);
-            ak *= 1.0 + 0.12 * wander(&w_harm[k], a_harm) * (k > 1);
-            tone += ak * sin(2.0 * PI * fmod(k * ph, 1.0));
-            a *= r;
+        if ((i & 15) == 0) {
+            double reg = nt ? 0.82 + 0.3 * (nt->midi - 62.0) / 24.0 : 1.0;
+            harm_levels(m, (Pe / reg - 0.35) / 0.25, H, lev);
+        }
+        double tone = 0.0;
+        for (int k = 0; k < H; k++) {
+            lev_s[k] += (lev[k] - lev_s[k]) * a_lev; /* lissage : pas de crépitement */
+            double ak = lev_s[k] * (1.0 + SHIMMER * sqrt(k + 1.0) * wander(&w_harm[k + 1], a_harm));
+            tone += ak * sin(2.0 * PI * fmod((k + 1) * ph, 1.0));
         }
         ph += f / SR;
         if (ph >= 1.0) ph -= 1.0;
@@ -240,11 +310,14 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         double pitched = svf(&nz1, w, (float)f, 0.975f).bp * 0.05
                        + svf(&nz2, w, (float)(2.0 * f), 0.97f).bp * 0.035
                        + svf(&nz3, w, (float)(3.0 * f), 0.96f).bp * 0.02;
-        double broad = svf(&bb2, svf(&bb1, w, 3500.0f, 0.29f).lp, 3500.0f, 0.29f).lp;
-        double air = (pitched * 0.5 + broad * 0.012) * Pe;
-
-        /* coup de langue : petite bouffée d'air sourde, qui s'installe en 4 ms (pas de clic) */
-        double tongue = svf(&pf, w, 1600.0f, 0.2f).lp * puff * puff_in * 0.035 * (nt ? nt->dyn : 0.5);
+        double broad = svf(&bb1, w, NOISE_LP, 0.29f).lp;
+        double broad_low = svf(&bb2, w, 1500.0f, 0.29f).lp;
+        /* mesuré : le souffle relatif augmente avec la nuance (~+9 dB de pp à ff)
+         * et diminue dans l'aigu */
+        double nreg = fmin(fmax(1.0 - (m - 66.0) * 0.03, 0.3), 1.0);
+        /* dans l'aigu, on garde la partie grave du souffle et on atténue le reste */
+        double broad_eff = broad * nreg + broad_low * (1.0 - nreg) * 1.6;
+        double air = (pitched * NOISE_PITCHED * nreg + broad_eff * NOISE_BROAD) * pow(Pe, 2.5) * 2.15;
 
         double inhale = 0.0;
         if (cur + 1 < n && !sounding) {
@@ -260,7 +333,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             }
         }
 
-        double out = pow(Pe, 1.35) * tone * 0.42 + air + tongue + inhale;
+        double out = pow(Pe, 1.35) * tone * 0.42 + air + inhale;
         buf_put(b, i, (float)out, (float)out);
     }
 }

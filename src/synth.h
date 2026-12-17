@@ -133,13 +133,14 @@ typedef struct {
     float dyn;         /* pression de souffle, ~0.4 (p) à ~0.8 (f) */
     int slur;          /* liée à la précédente : pas de coup de langue */
     int trill;         /* 0 = non, sinon demi-tons jusqu'à la note supérieure */
+    float vib;         /* profondeur du vibrato (1 = vibrato moyen d'un flûtiste moderne) */
 } FluteNote;
 
 /* État de lecture d'une partition, conservé d'un appel à l'autre (reprises). */
 typedef struct {
     double bpm, sec, pos; /* pos en noires, sec en secondes */
     double dur, stretch;  /* durée courante (noires), étirement du tempo */
-    float dyn;
+    float dyn, vib;
     int bar, in_slur;
 } ScoreState;
 
@@ -152,7 +153,7 @@ typedef struct {
  *   !               respiration avant la note
  *   ~  %            trille à la note supérieure, ton / demi-ton
  *   ^               point d'orgue
- *   @0.6            nuance (pression)   *1.1  étirement du tempo
+ *   @0.6            nuance (pression)   *1.1  étirement du tempo   ~v0.5  vibrato
  *   |               barre de mesure (vérifiée)
  */
 void score_init(ScoreState *st, double bpm, double start_sec);

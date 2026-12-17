@@ -19,7 +19,7 @@
 /* ---- Partie A ---- */
 static const char *A_body =
     /* 1  Dm | Dm | Gm→E° | A7 */
-    "@0.6 !d4:16 a4 d5 f5  (a5 f5) (d5 a4)  bb4 (g5 f5 e5)  c#5 e5 a5 g5 |"
+    "@0.6 ~v0.6 !d4:16 a4 d5 f5  (a5 f5) (d5 a4)  bb4 (g5 f5 e5)  c#5 e5 a5 g5 |"
     /* 2  Dm | Gm | C#°7 | Dm */
     " f5 d5 a4 f4  g4 bb4 d5 g5  (bb5 g5) (e5 c#5)  d5 a4 f4 a4 |"
     /* 3  marche : Dm7 | Gm7 | C7 | F */

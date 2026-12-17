@@ -24,6 +24,8 @@ src/instruments.c  kick, snare, clap, hats, crash, riser, basse, nappe, cloche F
                    kit de break, ride, kick gabber, reese, 808, cordes, hoover
 src/sampler.c      relecture de tranches de buffers (découpe de breaks)
 src/flute.c        partition en texte (mini-notation) + modèle de flûte traversière
+src/flute_table.h  spectre harmonique mesuré sur de vraies flûtes (généré)
+tools/             calibration de la flûte sur des enregistrements réels
 songs/<nom>.c      un morceau = un programme : partition + mixage
 ```
 
@@ -44,3 +46,23 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
   découpé par algorithme, gabber, reese, section en 7/4.
 - `allemande` — *Allemande en ré mineur*, flûte seule dans le style de Bach, 2:38.
   Composition originale ; flûte modélisée (souffle, langue, liaisons, trilles, respirations).
+
+## Calibration de la flûte sur de vrais enregistrements
+
+Le modèle de flûte est réglé sur des mesures faites sur les notes isolées de la banque
+*Musical Instrument Samples* de l'University of Iowa Electronic Music Studios
+(flûte, sans et avec vibrato, pp / mf / ff). Les enregistrements ne servent qu'à
+l'analyse : ils ne sont pas dans le dépôt, et la musique reste entièrement synthétisée.
+
+```sh
+# 1. télécharger les fichiers Flute.*.aiff de theremin.music.uiowa.edu/MISflute.html,
+#    les convertir en WAV mono dans un dossier, par ex. real/
+python3 tools/flute_analyze.py real/ real.json      # mesures par note
+python3 tools/flute_table.py real.json src/flute_table.h   # spectre harmonique mesuré
+tools/flute_compare.sh real.json work/              # modèle vs réel, écart par écart
+tools/flute_compare.sh real.json work/ -DVIB_CENTS=12      # essayer un réglage
+```
+
+Ce qui est mesuré et reproduit : niveau des 12 premières harmoniques selon la note et la
+nuance, souffle entre les harmoniques (3 bandes), durée d'attaque selon le registre,
+fluctuations de volume, de justesse et de chaque harmonique, vitesse et ampleur du vibrato.

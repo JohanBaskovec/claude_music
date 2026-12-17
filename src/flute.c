@@ -399,6 +399,25 @@ static void harm_levels(double m, double x, int H, double *out)
 #define COMB_GAIN 1.5      /* le peigne range le souffle près des harmoniques : on rend ~3.5 dB
                             * (souffle entre les harmoniques calé sur les cinq flûtistes) */
 #endif
+#ifndef AIR_HF
+#define AIR_HF 0.0065      /* niveau de l'air aigu : bandes 6–13 kHz à ~-50 dB sous la note (médiane de
+                            * quatre flûtistes : -45 à -56) */
+#endif
+#ifndef AIR_HF_HP
+#define AIR_HF_HP 5000.0f  /* il prend le relais du souffle large bande (coupé vers 4.5 kHz)… */
+#endif
+#ifndef AIR_HF_LP
+#define AIR_HF_LP 6000.0   /* …et décroît doucement au-dessus (6 dB/oct) */
+#endif
+#ifndef AIR_HF_TOP
+#define AIR_HF_TOP 13000.0f
+#endif
+#ifndef AIR_HF_EXP
+#define AIR_HF_EXP 0.75    /* ~ pression^0.75 : la note, elle, suit pression^1.35 */
+#endif
+#ifndef AIR_HF_SMOOTH
+#define AIR_HF_SMOOTH 0.04 /* (s) */
+#endif
 #ifndef NOISE_PULSE
 #define NOISE_PULSE 0.08   /* modulation du souffle aigu à chaque période (mesuré : ±4 à 16 %
                             * d'énergie, salle comprise) */
@@ -443,7 +462,12 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     double blip = 0.0, vib_ph = 0.0, tau_up = 0.03, burst_t = 1e9, Pa = 0.0;
     int phrase_end = 0;
     double pnom = 0.5;
-    SVF bu2 = { 0 }, bb1b = { 0 };
+    SVF bu2 = { 0 }, bb1b = { 0 }, ah1 = { 0 }, ah2 = { 0 }, ah3 = { 0 };
+    double pa_hf = 0.0, ah_lp = 0.0;
+    unsigned int ah_seed = 0x9E3779B9u; /* bruit propre à l'air aigu (indépendant du reste du souffle :
+                                         * partager la même source creusait un trou vers 5–6 kHz,
+                                         * là où les deux se recouvrent avec des phases différentes) */
+    const double a_pahf = one_pole(AIR_HF_SMOOTH), a_ahlp = 1.0 - exp(-2.0 * PI * AIR_HF_LP / SR);
     double bu_lp = 0.0, bu_lp2 = 0.0;
     int burst_for = -1;
     double burst_g = 1.0, atk_t = ATK_TIMBRE, hb = HARM_BUILD, atk_tilt = 0.0, tilt_t0 = -1.0;
@@ -701,6 +725,23 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         const double air_r = air_r_s;
         air_p *= air_r;
         double air = (pitched * NOISE_PITCHED * nreg + broad_eff * NOISE_BROAD) * air_p * 2.15;
+        /* l'air aigu : au-dessus de ~5 kHz, le souffle d'une vraie flûte est un fond régulier
+         * jusqu'à 13 kHz (mesuré sur cinq flûtistes, 15 à 25 dB de plus que ce qu'avait le
+         * modèle). Sans lui, il ne restait que des harmoniques sur un fond vide : le son d'un MP3
+         * trop compressé. Il suit le souffle lentement (aucun coup à l'attaque, il continue
+         * pendant le coup de langue), moins vite que la note (mesuré : ~0.5 dB par dB de note),
+         * et pulse un peu avec elle pour s'y fondre */
+        {
+            pa_hf += (Pa - pa_hf) * a_pahf;
+            ah_seed ^= ah_seed << 13; ah_seed ^= ah_seed >> 17; ah_seed ^= ah_seed << 5;
+            float w2 = (float)(ah_seed * (2.0 / 4294967296.0) - 1.0);
+            double hf = svf(&ah1, w2, AIR_HF_HP, 0.29f).hp;
+            ah_lp += (hf - ah_lp) * a_ahlp;
+            /* au-delà de ~12 kHz, il retombe vite (mesuré : -15 dB vers 15 kHz, -25 à -35 dB vers
+             * 17–19 kHz) : un fond plat jusqu'à 20 kHz s'entendrait comme un sifflement */
+            double ah = svf(&ah3, (float)svf(&ah2, (float)ah_lp, AIR_HF_TOP, 0.29f).lp, AIR_HF_TOP, 0.29f).lp;
+            air += ah * (1.0 + 0.6 * NOISE_PULSE * sin(2.0 * PI * ph)) * AIR_HF * pow(fmax(pa_hf, 0.0), AIR_HF_EXP);
+        }
         /* bouffée d'air du coup de langue (consonne "t"/"d") : elle commence avant le son,
          * monte en 4 ms (pas de clic) et retombe en ~40 ms ; bruit doux sans résonance */
         if (burst_t < 0.15 && burst_for >= 0) {

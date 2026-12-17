@@ -245,3 +245,23 @@ Ce qu'il a montré :
   éclair d'aigus jusqu'à +27 dB sur une liaison sur deux. Corrigé : 90e centile de l'éclair 4-12 kHz
   aux liaisons 4,5 à 6,1 dB (réel 3,9 à 7,1). Corrigé aussi : une liaison qui tombait pendant le
   fondu de la précédente (note liée très brève) coupait l'ancienne voix d'un coup (un clic).
+
+### « Comme un MP3 très compressé » : l'air aigu qui manquait
+
+Un MP3 trop compressé supprime le fond de bruit aigu et ne garde que les pics du spectre.
+C'était exactement le spectre du modèle. Pendant les notes tenues des cinq flûtistes, le souffle
+(creux entre les raies, par bande critique) est à peu près plat de 3,5 à 13 kHz, à ~-45 à -56 dB
+sous la note, puis retombe au-delà de 14 kHz. Il dépasse le bruit de fond de l'enregistrement de
+7 à 22 dB : c'est bien la flûte. Le modèle, lui, plongeait dès 5 kHz, avec 15 à 27 dB de moins
+vers 8–10 kHz : il ne restait que des harmoniques sur un fond vide. Ce vide datait des
+premiers réglages (souffle coupé au-dessus de 4,5 kHz pour chasser une « cymbale » qui venait en
+fait des attaques).
+
+Le modèle a maintenant un **air aigu**, calé bande par bande sur la médiane des flûtistes :
+- bruit propre (partager la source du souffle creusait un trou vers 5–6 kHz) ;
+- 5–13 kHz, puis une chute rapide au-delà (un fond plat jusqu'à 20 kHz sifflerait) ;
+- il suit le souffle lentement : aucun coup à l'attaque, et il continue pendant les coups de langue ;
+- il pulse un peu avec la note (mesuré : ±7 à 8 %, réel 4 à 16 %).
+
+`tools/harm_fluct.py` a écarté une autre piste : les harmoniques aiguës du modèle ne scintillent pas
+trop. Chez les vrais flûtistes, elles bougent même plus et de façon moins liée (salle comprise).

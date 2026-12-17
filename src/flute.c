@@ -128,6 +128,7 @@ int flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *o
             fn->slur = st->in_slur && !breath;
             fn->trill = trill;
             fn->vib = st->vib;
+            fn->scoop = fn->fall = 0.0f;
             if (slur_start) st->in_slur = 1;
             if (slur_end) st->in_slur = 0;
         } else {
@@ -441,6 +442,12 @@ static void harm_levels(double m, double x, int H, double *out)
                             * sur le vrai traverso, 3–5 kHz ne baisse que de ~2 dB avant le coup de
                             * langue (le suivre faisait -7 dB) */
 #endif
+#ifndef SCOOP_T
+#define SCOOP_T 0.09       /* (s) durée du glissé d'une attaque par en dessous */
+#endif
+#ifndef FALL_T
+#define FALL_T 0.22        /* (s) durée d'une chute */
+#endif
 #ifndef HF_CONS
 #define HF_CONS 11.0       /* le « t » du coup de langue dans l'aigu (traverso) : excès d'énergie au
                             * départ de la note. Mesuré : +8 dB au moment où la note monte, +5.6 dB
@@ -564,13 +571,14 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
                     /* l'ancienne note garde exactement ses amplitudes du moment (pas de saut) */
                     memcpy(lev_o, amp_k, sizeof lev_o);
                     xf = 1.0;
-                    m = notes[cur].midi + tune;
+                    m = notes[cur].midi + tune - notes[cur].scoop;
                     /* la nouvelle note part en phase avec l'ancienne (ph inchangé) : deux sons
                      * voisins en opposition de phase s'annulaient un instant (creux de 8–11 dB
                      * sur un quart des liaisons, contre ~3 dB chez le vrai flûtiste) */
                 }
             } else {
                 if (P < 0.2) m = notes[cur].midi + tune - 0.12; /* attaque à peine par en dessous */
+                if (notes[cur].scoop > 0.0f) m = notes[cur].midi + tune - notes[cur].scoop;
                 if (burst_for != cur) { /* coup de langue : bouffée d'air (consonne "t"/"d") */
                     burst_for = cur;
                     burst_t = 0.0;
@@ -633,6 +641,19 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             double pfl = unsteady * (PRESS_DRIFT * drift_p + live * (press_wave * wander(&w_pwave, a_pwave)
                                                                      + press_jit * wander(&w_pjit, a_pjit)));
             target_p = nt->dyn * reg * (1.0 + VIB_PRESS * vib_a + pfl);
+            /* jazz : attaque par en dessous (la note glisse jusqu'à sa hauteur) et chute en fin de
+             * note (la hauteur tombe pendant que le son s'éteint) */
+            if (nt->scoop > 0.0f) {
+                double x = fmax(1.0 - tn / SCOOP_T, 0.0);
+                target_m -= nt->scoop * x * x;
+            }
+            if (nt->fall > 0.0f) {
+                double T = fmin(FALL_T, 0.6 * nt->dur), x = (tn - (nt->dur - T)) / T;
+                if (x > 0.0) {
+                    target_m -= nt->fall * x * x;
+                    target_p *= 1.0 - 0.5 * x;
+                }
+            }
             /* note détachée suivie d'un coup de langue : elle s'éteint sur ses dernières ~130 ms
              * (mesuré sur cinq flûtistes). Sans cela, la note restait pleine puis se coupait net
              * en 20 ms, et le souffle se découvrait d'un coup dans ce trou : un petit « tchk »
@@ -858,19 +879,24 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
 
 void flute_room(Buffer *dry, Buffer *mix)
 {
+    flute_room_ex(dry, mix, ROOM_RT60, ROOM_HF, ROOM_WET, 0.028);
+}
+
+void flute_room_ex(Buffer *dry, Buffer *mix, float rt60, float hf, float wet_level, double predelay)
+{
     size_t frames = dry->len;
     fx_highpass(dry, 110.0f);
     Buffer send = buf_new(frames), wet = buf_new(frames);
-    size_t pre = (size_t)(0.028 * SR);
+    size_t pre = (size_t)(predelay * SR);
     for (size_t i = pre; i < frames; i++) {
         send.l[i] = dry->l[i - pre];
         send.r[i] = dry->r[i - pre];
     }
     fx_highpass(&send, 200.0f);
-    fx_hall(&send, &wet, ROOM_RT60, ROOM_HF, 1013);
+    fx_hall(&send, &wet, rt60, hf, 1013);
     fx_lowpass(&wet, 7000.0f);
     buf_mix(mix, dry, 0.8f);
-    buf_mix(mix, &wet, ROOM_WET);
+    buf_mix(mix, &wet, wet_level);
     /* le grave de la prise : un grondement sourd (20–150 Hz) tant que le flûtiste joue — l'air de
      * la salle, le souffle qui atteint le micro. Mesuré sur le vrai traverso : -29 dB sous la note
      * (bande 300–2500 Hz), régulier, sans lien avec chaque note ; il s'efface dans les silences.

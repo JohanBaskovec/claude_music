@@ -140,6 +140,8 @@ typedef struct {
     float vib;         /* profondeur du vibrato (1 = vibrato moyen d'un flûtiste moderne) */
     float bpos;        /* position dans la mesure (noires) ; rempli par flute_parse */
     float qdur;        /* durée écrite (noires) ; 0 = pas de rubato (notes posées à la main) */
+    float scoop;       /* attaque « par en dessous » (jazz) : la note part n demi-tons plus bas */
+    float fall;        /* chute en fin de note (jazz) : n demi-tons, le son s'éteint en tombant */
 } FluteNote;
 
 /* Timbre : flûte moderne (Iowa) ou traverso baroque (mesuré sur un enregistrement de BWV 1013,
@@ -177,5 +179,8 @@ void flute_render(Buffer *b, const FluteNote *notes, int n);
  * filtre le son sec (passe-haut 110 Hz) en place et écrit dans mix le son sec
  * plus la réverbe (pré-délai 28 ms, salle synthétique de 2,6 s). */
 void flute_room(Buffer *dry, Buffer *mix);
+/* Même chose pour une autre salle : réverbération rt60 (s), aigus de la queue (Hz), niveau du
+ * champ réverbéré, pré-délai (s). flute_room = flute_room_ex(dry, mix, 2.6, 6000, 0.24, 0.028). */
+void flute_room_ex(Buffer *dry, Buffer *mix, float rt60, float hf, float wet, double predelay);
 
 #endif

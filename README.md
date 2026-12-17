@@ -52,6 +52,10 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
 - `allemande` — *Allemande en ré mineur*, flûte seule dans le style de Bach, 2:38.
   Composition originale ; traverso modélisé (souffle, langue, liaisons, trilles, respirations,
   justesse de chaque doigté, rubato).
+- `bitume` — *Bitume*, hard bop pour flûte seule, 168 BPM, 2:04. Composition originale : blues
+  mineur en fa (intro sur le turnaround, thème ×2, trois chorus, thème, coda). Flûte moderne,
+  croches swing, articulation bebop (contretemps attaqués et liés à la croche suivante), accents,
+  attaques par en dessous, chutes, vibrato tardif ; un club plutôt qu'une église (salle de 1,1 s).
 - `bwv1013_allemande` — l'Allemande de la Partita BWV 1013 de Bach jouée par le même modèle,
   à partir de la partition texte `scores/bwv1013_allemande.txt` (Mutopia, domaine public), pour
   la comparer à un vrai flûtiste.

@@ -91,6 +91,8 @@ void fx_drive(Buffer *b, float drive, float mix);
 void fx_crush(Buffer *b, size_t start, size_t end, int bits, int hold);
 /* Arrêt de bande : la zone [start, start+len) ralentit jusqu'à l'arrêt. */
 void fx_tapestop(Buffer *b, size_t start, size_t len);
+/* Normalise la crête à `peak`, sans saturation. */
+void fx_normalize(Buffer *b, float peak);
 
 /* ---------- Sampler (sampler.c) ---------- */
 
@@ -122,5 +124,40 @@ void syn_reese(Buffer *b, double beat, double dur, int midi, float vel, float cu
 void syn_808(Buffer *b, double beat, double dur, int midi, float vel, float drive);
 void syn_strings(Buffer *b, double beat, double dur, int midi, float vel, float pan);
 void syn_hoover(Buffer *b, double beat, double dur, int midi, float vel, float pan);
+
+/* ---------- Flûte (flute.c) ---------- */
+
+typedef struct {
+    double start, dur; /* secondes ; dur = durée qui sonne réellement */
+    double midi;
+    float dyn;         /* pression de souffle, ~0.4 (p) à ~0.8 (f) */
+    int slur;          /* liée à la précédente : pas de coup de langue */
+    int trill;         /* 0 = non, sinon demi-tons jusqu'à la note supérieure */
+} FluteNote;
+
+/* État de lecture d'une partition, conservé d'un appel à l'autre (reprises). */
+typedef struct {
+    double bpm, sec, pos; /* pos en noires, sec en secondes */
+    double dur, stretch;  /* durée courante (noires), étirement du tempo */
+    float dyn;
+    int bar, in_slur;
+} ScoreState;
+
+/*
+ * Notation (un jeton par espace) :
+ *   d4 f#5 bb4      note : lettre, altération (# ou b), octave
+ *   :16 :8 :4 :2 :1 durée (avec '.' pour pointée), gardée pour les notes suivantes
+ *   r               silence
+ *   ( ... )         notes liées (pas de coup de langue)
+ *   !               respiration avant la note
+ *   ~  %            trille à la note supérieure, ton / demi-ton
+ *   ^               point d'orgue
+ *   @0.6            nuance (pression)   *1.1  étirement du tempo
+ *   |               barre de mesure (vérifiée)
+ */
+void score_init(ScoreState *st, double bpm, double start_sec);
+int  flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *out, int n, int max);
+void flute_articulate(FluteNote *notes, int n);
+void flute_render(Buffer *b, const FluteNote *notes, int n);
 
 #endif

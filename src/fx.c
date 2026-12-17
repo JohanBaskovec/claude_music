@@ -232,3 +232,14 @@ void fx_tapestop(Buffer *b, size_t start, size_t len)
     free(cl);
     free(cr);
 }
+
+void fx_normalize(Buffer *b, float peak)
+{
+    float p = buf_peak(b);
+    if (p <= 0.0f) return;
+    float g = peak / p;
+    for (size_t i = 0; i < b->len; i++) {
+        b->l[i] *= g;
+        b->r[i] *= g;
+    }
+}

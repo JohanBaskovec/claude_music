@@ -23,11 +23,16 @@ src/fx.c           delay ping-pong, réverbe Freeverb, sidechain, filtres, satur
 src/instruments.c  kick, snare, clap, hats, crash, riser, basse, nappe, cloche FM, lead, Karplus-Strong,
                    kit de break, ride, kick gabber, reese, 808, cordes, hoover
 src/sampler.c      relecture de tranches de buffers (découpe de breaks)
+src/flute.c        partition en texte (mini-notation) + modèle de flûte traversière
 songs/<nom>.c      un morceau = un programme : partition + mixage
 ```
 
 Chemin du signal : `songs/*.c` → buffers float stéréo → bus (effets) → réverbe
 commune → master → WAV 16 bits → `ffmpeg` → MP3.
+
+Les morceaux pour flûte s'écrivent dans une notation texte (voir `src/synth.h`) :
+`d4:16 (a4 f5) !g5:4~ |` = doubles-croches, liaison, respiration, noire trillée, barre
+de mesure (vérifiée à la compilation de la partition).
 
 Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
 écrit un WAV dans `argv[1]`, puis `make`.
@@ -37,3 +42,5 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
 - `neon` — *Néons*, synthwave en la mineur, 100 BPM, 2:47.
 - `ferraille` — *Ferraille*, breakcore en fa mineur, 186 BPM, 2:26. Break synthétisé puis
   découpé par algorithme, gabber, reese, section en 7/4.
+- `allemande` — *Allemande en ré mineur*, flûte seule dans le style de Bach, 2:38.
+  Composition originale ; flûte modélisée (souffle, langue, liaisons, trilles, respirations).

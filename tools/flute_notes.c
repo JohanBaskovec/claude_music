@@ -35,6 +35,7 @@ static void scale(const char *dir, const char *name, int lo, int hi, float dyn, 
 
 int main(int argc, char **argv)
 {
+    flute_set_timbre(FLUTE_MODERN); /* on compare à la banque de l'Iowa (flûte moderne) */
     if (argc < 2) return 1;
     rnd_seed(7);
     static const char *dyn_name[3] = { "pp", "mf", "ff" };

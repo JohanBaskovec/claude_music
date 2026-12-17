@@ -24,9 +24,11 @@ src/instruments.c  kick, snare, clap, hats, crash, riser, basse, nappe, cloche F
                    kit de break, ride, kick gabber, reese, 808, cordes, hoover
 src/sampler.c      relecture de tranches de buffers (découpe de breaks)
 src/flute.c        partition en texte (mini-notation) + modèle de flûte traversière
-src/flute_table.h  spectre harmonique mesuré sur de vraies flûtes (généré)
-tools/             calibration de la flûte sur des enregistrements réels
+src/flute_table.h  spectre harmonique mesuré sur une flûte moderne (Iowa, généré)
+src/traverso_table.h  spectre et justesse mesurés sur un traverso (BWV 1013, généré)
+tools/             calibration de la flûte sur des enregistrements réels, lecteur de partition
 songs/<nom>.c      un morceau = un programme : partition + mixage
+scores/*.txt       partitions texte jouées par bin/play_score
 ```
 
 Chemin du signal : `songs/*.c` → buffers float stéréo → bus (effets) → réverbe
@@ -35,6 +37,9 @@ commune → master → WAV 16 bits → `ffmpeg` → MP3.
 Les morceaux pour flûte s'écrivent dans une notation texte (voir `src/synth.h`) :
 `d4:16 (a4 f5) !g5:4~ |` = doubles-croches, liaison, respiration, noire trillée, barre
 de mesure (vérifiée à la compilation de la partition).
+
+Une partition texte seule se joue aussi avec `bin/play_score partition.txt <bpm> sortie.wav`
+(lignes commençant par `#` = commentaires).
 
 Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
 écrit un WAV dans `argv[1]`, puis `make`.
@@ -45,7 +50,11 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
 - `ferraille` — *Ferraille*, breakcore en fa mineur, 186 BPM, 2:26. Break synthétisé puis
   découpé par algorithme, gabber, reese, section en 7/4.
 - `allemande` — *Allemande en ré mineur*, flûte seule dans le style de Bach, 2:38.
-  Composition originale ; flûte modélisée (souffle, langue, liaisons, trilles, respirations).
+  Composition originale ; traverso modélisé (souffle, langue, liaisons, trilles, respirations,
+  justesse de chaque doigté, rubato).
+- `bwv1013_allemande` — l'Allemande de la Partita BWV 1013 de Bach jouée par le même modèle,
+  à partir de la partition texte `scores/bwv1013_allemande.txt` (Mutopia, domaine public), pour
+  la comparer à un vrai flûtiste.
 
 ## Calibration de la flûte sur de vrais enregistrements
 
@@ -66,3 +75,37 @@ tools/flute_compare.sh real.json work/ -DVIB_CENTS=12      # essayer un réglage
 Ce qui est mesuré et reproduit : niveau des 12 premières harmoniques selon la note et la
 nuance, souffle entre les harmoniques (3 bandes), durée d'attaque selon le registre,
 fluctuations de volume, de justesse et de chaque harmonique, vitesse et ampleur du vibrato.
+
+### Traverso : un vrai flûtiste baroque, partition en main
+
+Deuxième étape : comparer le modèle à une *interprétation* complète. Enregistrement :
+Alex Murray, traverso, Partita BWV 1013 ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Johann_Sebastian_Bach_-_Partita_for_flute_alone.ogg),
+CC BY-SA 2.0) ; partition : [Mutopia](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1528)
+(domaine public). Ni l'un ni l'autre n'est nécessaire pour compiler les morceaux.
+
+```sh
+python3 tools/ly2notes.py bwv1013.ly allemande score.json        # LilyPond -> notes (reprises dépliées)
+TUNE_CENTS=-115 python3 tools/align.py score.json real.wav bin/ aligned.json tmp/
+#   le modèle joue la partition à tempo fixe, puis alignement audio/audio (DTW, tools/dtw2.c) ;
+#   l'enregistrement est au diapason baroque (La ≈ 412 Hz, -115 cents)
+TUNE_CENTS=-115 python3 tools/check_align.py aligned.json real.wav   # 96 % des notes à la bonne hauteur
+TUNE_CENTS=-115 python3 tools/perf_analyze.py aligned.json real.wav perf_real.json
+python3 tools/perf_render.py perf_real.json notes.txt model_al.json  # le modèle rejoue la même interprétation
+bin/render_notes notes.txt model.wav ar
+python3 tools/perf_analyze.py model_al.json model.wav perf_model.json
+python3 tools/perf_compare.py perf_real.json perf_model.json         # écarts, mesure par mesure
+python3 tools/traverso_table.py perf_real.json src/flute_table.h src/traverso_table.h
+```
+
+Ce que cette comparaison a appris au modèle (timbre « traverso », par défaut) :
+
+- **Timbre** : le traverso est bien plus rond que la flûte moderne enregistrée de près
+  (H2 vers -22 dB sous la fondamentale dans le médium, contre -3 dB). Table mesurée note par note.
+- **Nuance** : jouer plus fort ne rend pas le son plus brillant ni plus soufflé.
+- **Justesse** : chaque doigté a sa couleur, de -22 à +19 cents (fa#, la bas ; do, fa hauts).
+- **Articulation** : 83 % des notes détachées, creux de -11 dB ; liaisons = l'ancienne note
+  s'efface pendant ~30 ms, sans glissando.
+- **Rubato** : la double croche du premier temps dure jusqu'à 1,8 fois plus quand elle est
+  suivie d'un grand saut (basse d'une polyphonie implicite), 1,35 au troisième temps ; le temps
+  fort n'est pas joué plus fort. Niveau variable de quelques dB d'une note à l'autre.
+- **Hauteur** : petite instabilité rapide permanente ; vibrato surtout d'intensité.

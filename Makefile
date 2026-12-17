@@ -7,11 +7,25 @@ LDLIBS  = -lm
 ENGINE  = src/dsp.c src/fx.c src/instruments.c src/sampler.c src/flute.c
 SONGS   = $(basename $(notdir $(wildcard songs/*.c)))
 
-all: $(SONGS:%=out/%.mp3)
+all: $(SONGS:%=out/%.mp3) out/bwv1013_allemande.mp3
 
 bin/%: songs/%.c $(ENGINE) src/synth.h
 	@mkdir -p bin
 	$(CC) $(CFLAGS) -o $@ songs/$*.c $(ENGINE) $(LDLIBS)
+
+# outils (calibration, rendu d'une partition texte)
+bin/%: tools/%.c $(ENGINE) src/synth.h
+	@mkdir -p bin
+	$(CC) $(CFLAGS) -o $@ tools/$*.c $(ENGINE) $(LDLIBS)
+
+bin/dtw2: tools/dtw2.c
+	@mkdir -p bin
+	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
+
+# BWV 1013 joué par le modèle, pour comparer à l'enregistrement réel
+out/bwv1013_allemande.wav: bin/play_score scores/bwv1013_allemande.txt
+	@mkdir -p out
+	./bin/play_score scores/bwv1013_allemande.txt 66 $@
 
 out/%.wav: bin/%
 	@mkdir -p out

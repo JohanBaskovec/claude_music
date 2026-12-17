@@ -134,7 +134,14 @@ typedef struct {
     int slur;          /* liée à la précédente : pas de coup de langue */
     int trill;         /* 0 = non, sinon demi-tons jusqu'à la note supérieure */
     float vib;         /* profondeur du vibrato (1 = vibrato moyen d'un flûtiste moderne) */
+    float bpos;        /* position dans la mesure (noires) ; rempli par flute_parse */
+    float qdur;        /* durée écrite (noires) ; 0 = pas de rubato (notes posées à la main) */
 } FluteNote;
+
+/* Timbre : flûte moderne (Iowa) ou traverso baroque (mesuré sur un enregistrement de BWV 1013,
+ * avec la justesse propre à chaque doigté). Traverso par défaut. */
+enum { FLUTE_MODERN = 0, FLUTE_TRAVERSO = 1 };
+void flute_set_timbre(int timbre);
 
 /* État de lecture d'une partition, conservé d'un appel à l'autre (reprises). */
 typedef struct {
@@ -158,6 +165,8 @@ typedef struct {
  */
 void score_init(ScoreState *st, double bpm, double start_sec);
 int  flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *out, int n, int max);
+/* Interprétation : rubato mesuré (on s'attarde sur les temps forts, surtout avant un saut),
+ * puis durées jouées (legato dans les liaisons, coup de langue sinon). */
 void flute_articulate(FluteNote *notes, int n);
 void flute_render(Buffer *b, const FluteNote *notes, int n);
 

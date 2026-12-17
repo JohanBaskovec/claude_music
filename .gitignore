@@ -1,2 +1,3 @@
 bin/
 out/*.wav
+tools/__pycache__/

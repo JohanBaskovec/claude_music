@@ -4,7 +4,7 @@ CFLAGS  ?= -O2 -std=gnu11 -Wall -Wextra
 CFLAGS  += -Isrc
 LDLIBS  = -lm
 
-ENGINE  = src/dsp.c src/fx.c src/instruments.c src/sampler.c src/flute.c
+ENGINE  = src/dsp.c src/fx.c src/instruments.c src/sampler.c src/flute.c src/jazz.c
 SONGS   = $(basename $(notdir $(wildcard songs/*.c)))
 
 all: $(SONGS:%=out/%.mp3) out/bwv1013_allemande.mp3

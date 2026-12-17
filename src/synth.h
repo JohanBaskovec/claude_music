@@ -183,4 +183,16 @@ void flute_room(Buffer *dry, Buffer *mix);
  * champ réverbéré, pré-délai (s). flute_room = flute_room_ex(dry, mix, 2.6, 6000, 0.24, 0.028). */
 void flute_room_ex(Buffer *dry, Buffer *mix, float rt60, float hf, float wet, double predelay);
 
+/* ---------- Section rythmique jazz (jazz.c) : temps en secondes ---------- */
+
+void jazz_seed(uint32_t seed);
+void jazz_drums_init(void);   /* fabrique les cymbales (une fois) */
+/* contrebasse pizzicato : dur = durée tenue (s), midi fractionnaire possible */
+void jazz_bass(Buffer *b, double t, double dur, double midi, float vel, float pan);
+void jazz_ride(Buffer *b, double t, float vel);
+void jazz_crash(Buffer *b, double t, float vel);
+void jazz_hat_foot(Buffer *b, double t, float vel);
+void jazz_snare(Buffer *b, double t, float vel);
+void jazz_kick(Buffer *b, double t, float vel);
+
 #endif

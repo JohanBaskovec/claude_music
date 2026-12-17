@@ -24,6 +24,8 @@ src/instruments.c  kick, snare, clap, hats, crash, riser, basse, nappe, cloche F
                    kit de break, ride, kick gabber, reese, 808, cordes, hoover
 src/sampler.c      relecture de tranches de buffers (découpe de breaks)
 src/flute.c        partition en texte (mini-notation) + modèle de flûte traversière + sa salle
+src/jazz.c         section rythmique jazz : contrebasse pincée (partiels inharmoniques), cymbales
+                   ride/crash/charleston (centaines de modes résonants), caisse claire, grosse caisse
 src/flute_table.h  spectre harmonique mesuré sur une flûte moderne (Iowa, généré)
 src/traverso_table.h  spectre et justesse mesurés sur un traverso (BWV 1013, généré)
 tools/             calibration de la flûte sur des enregistrements réels, lecteur de partition
@@ -52,10 +54,19 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
 - `allemande` — *Allemande en ré mineur*, flûte seule dans le style de Bach, 2:38.
   Composition originale ; traverso modélisé (souffle, langue, liaisons, trilles, respirations,
   justesse de chaque doigté, rubato).
-- `bitume` — *Bitume*, hard bop pour flûte seule, 168 BPM, 2:04. Composition originale : blues
-  mineur en fa (intro sur le turnaround, thème ×2, trois chorus, thème, coda). Flûte moderne,
-  croches swing, articulation bebop (contretemps attaqués et liés à la croche suivante), accents,
-  attaques par en dessous, chutes, vibrato tardif ; un club plutôt qu'une église (salle de 1,1 s).
+- `bitume` — *Bitume*, hard bop pour flûte, contrebasse et batterie, 168 BPM, 2:06. Composition
+  originale : blues mineur en fa (mesure de batterie seule, intro sur le turnaround, thème ×2,
+  trois chorus, thème, coda). Flûte moderne, croches swing, articulation bebop (contretemps
+  attaqués et liés à la croche suivante), accents, attaques par en dessous, chutes, vibrato
+  tardif ; un club plutôt qu'une église (salle de 1,1 s). Grille : Fm7 | B♭m7 | Fm7 | Cm7♭5 F7♭9 |
+  B♭m7 | B♭m7 E♭7 | Fm7 | A♭m7 D♭7 | D♭7 | C7alt | Fm7 | Gm7♭5 C7♭9. La contrebasse joue en deux
+  temps (blanches) pour l'intro et le premier thème, puis « marche » : fondamentale sur les
+  changements d'accord, notes d'accord ou de gamme entre les deux, approche chromatique, par la
+  quinte ou par ton sur le dernier temps avant l'accord suivant. La batterie : ride swing (le
+  « skip » des temps 2 et 4 plus en retard que les croches de la flûte), charleston au pied sur
+  2 et 4, grosse caisse effleurée sur chaque temps, comping de caisse claire en solo, roulements
+  en triolets en fin de chorus, crash au début de chaque chorus, et elle souligne les accents du
+  thème. Aucun échantillon : tout est synthétisé, puis mixé environ 6 dB sous la flûte.
 - `bwv1013_allemande` — l'Allemande de la Partita BWV 1013 de Bach jouée par le même modèle,
   à partir de la partition texte `scores/bwv1013_allemande.txt` (Mutopia, domaine public), pour
   la comparer à un vrai flûtiste.

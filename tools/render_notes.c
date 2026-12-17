@@ -2,7 +2,8 @@
  * render_notes.c — joue une liste de notes avec le modèle de flûte (référence pour l'alignement
  * et pour la comparaison). Entrée texte : une ligne "début_s durée_s midi dyn liée" par note.
  * Usage : render_notes notes.txt sortie.wav [options]
- *   options : a = articuler (flute_articulate), r = salle (même réverbe que songs/allemande.c)
+ *   options : a = articuler (flute_articulate), r = salle (même réverbe que songs/allemande.c),
+ *             m = flûte moderne (sinon traverso)
  */
 #include "synth.h"
 
@@ -25,6 +26,7 @@ int main(int argc, char **argv)
         n++;
     }
     fclose(f);
+    if (strchr(opt, 'm')) flute_set_timbre(FLUTE_MODERN);
     if (strchr(opt, 'a')) flute_articulate(notes, n);
     rnd_seed(11);
     double end = n ? notes[n - 1].start + notes[n - 1].dur + 1.5 : 1.0;

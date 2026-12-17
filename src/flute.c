@@ -9,12 +9,15 @@
  *    plus un fond doux coupé dans l'aigu.
  *  - Deux timbres : flûte moderne (Iowa) ou traverso baroque (enregistrement de BWV 1013),
  *    avec la justesse propre à chaque doigté du traverso.
- *  - Le coup de langue : la pression baisse puis remonte.
+ *  - Le coup de langue : la pression baisse puis remonte, avec une petite bouffée d'air ;
+ *    le timbre de la note est là dès les premières millisecondes.
+ *  - En fin de phrase, le son s'éteint en ~100 ms et l'air un peu après lui.
  *  - Les liaisons : l'ancienne note s'efface pendant que la nouvelle s'installe (~30 ms),
  *    sans réattaque ni glissando.
  *  - Le rubato mesuré : on s'attarde sur le premier et le troisième temps, d'autant plus
  *    que la note suivante est loin (basse d'une polyphonie implicite).
- *  - Le vibrato, surtout d'intensité et irrégulier, n'arrive que sur les notes longues.
+ *  - Le vibrato (~5.5 Hz, hauteur et intensité déphasées) n'arrive que sur les notes longues,
+ *    et rarement sur le traverso.
  *  - Les trilles commencent sur la note supérieure et accélèrent.
  *  - Les inspirations sont audibles dans les silences.
  */
@@ -237,10 +240,10 @@ static void harm_levels(double m, double x, int H, double *out)
 
 /* Réglages calibrés sur les enregistrements (tools/flute_compare.sh) */
 #ifndef VIB_CENTS
-#define VIB_CENTS 19.0     /* ampleur du vibrato en hauteur (cents, crête) */
+#define VIB_CENTS 26.0     /* ampleur du vibrato en hauteur (cents, crête, pour vib = 1) */
 #endif
 #ifndef VIB_PRESS
-#define VIB_PRESS 0.36     /* ampleur du vibrato en souffle */
+#define VIB_PRESS 0.54     /* ampleur du vibrato en souffle */
 #endif
 #ifndef PITCH_DRIFT
 #define PITCH_DRIFT 0.03   /* dérive lente de justesse (demi-tons) */
@@ -279,6 +282,28 @@ static void harm_levels(double m, double x, int H, double *out)
 #ifndef TRAV_VIB_RATE
 #define TRAV_VIB_RATE 5.4
 #endif
+/* mesuré sur cinq flûtistes en concert (BWV 1013, Syrinx, Stamitz, Karg-Elert) */
+#ifndef VIB_RATE
+#define VIB_RATE 5.5       /* vibrato de la flûte moderne (Hz) */
+#endif
+#ifndef TRAV_VIB_MIN_DUR
+#define TRAV_VIB_MIN_DUR 0.75 /* le traverso ne vibre que sur les notes vraiment longues */
+#endif
+#ifndef BURST
+#define BURST 1.6          /* bouffée d'air de l'attaque, relative au souffle tenu */
+#endif
+#ifndef ATK_TIMBRE
+#define ATK_TIMBRE 0.7     /* 0 : le timbre suit la pression (attaque terne) ; 1 : timbre tenu d'emblée */
+#endif
+#ifndef REL_PHRASE
+#define REL_PHRASE 0.06    /* fin de phrase : le son s'éteint en ~60 ms (constante de temps)... */
+#endif
+#ifndef REL_AIR
+#define REL_AIR 0.12       /* ...et l'air un peu après lui */
+#endif
+#ifndef NOISE_MODERN_HALL
+#define NOISE_MODERN_HALL 0.5 /* en salle, la flûte moderne souffle ~6 dB de moins que de près (Iowa) */
+#endif
 
 static double note_tuning(double midi)
 {
@@ -312,8 +337,10 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     double ph_o = 0.0, f_o = 0.0, xf = 0.0, lev_o[MAX_H] = { 0 };
     int H_o = 0;
     const int trav = g_timbre == FLUTE_TRAVERSO;
-    const double vib_cents = trav ? TRAV_VIB_CENTS : VIB_CENTS, vib_rate = trav ? TRAV_VIB_RATE : 4.75;
-    double blip = 0.0, vib_ph = 0.0, tau_up = 0.03;
+    const double vib_cents = trav ? TRAV_VIB_CENTS : VIB_CENTS, vib_rate = trav ? TRAV_VIB_RATE : VIB_RATE;
+    double blip = 0.0, vib_ph = 0.0, tau_up = 0.03, burst_t = 1e9, Pa = 0.0;
+    int phrase_end = 0;
+    SVF bu1 = { 0 };
     double lev[MAX_H] = { 0 }, lev_s[MAX_H] = { 0 };
     Wander w_pitch = { 0 }, w_press = { 0 }, w_vrate = { 0 }, w_vdepth = { 0 }, w_jit = { 0 }, w_harm[MAX_H + 1];
     memset(w_harm, 0, sizeof w_harm);
@@ -343,14 +370,20 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
                 }
             } else {
                 if (P < 0.2) m = notes[cur].midi + tune - 0.12; /* attaque à peine par en dessous */
+                burst_t = 0.0; /* coup de langue : bouffée d'air (consonne "t"/"d") */
             }
-            /* attaque mesurée : lente sur une note isolée, vive dans un trait rapide */
+            /* attaque mesurée en concert : H1 monte de -20 à -3 dB en 22–45 ms ;
+             * un peu plus lente dans le grave et sur les notes longues */
             {
-                /* lente dans le grave, vive dans l'aigu ; ne joue que sur les notes longues */
-                double regf = fmin(fmax(2.2 - (notes[cur].midi - 60.0) * 0.07, 0.3), 2.4);
+                double regf = fmin(fmax(1.5 - (notes[cur].midi - 60.0) * 0.04, 0.7), 1.5);
                 double longness = fmin(fmax((notes[cur].dur - 0.3) / 0.7, 0.0), 1.0);
                 regf = 1.0 + (regf - 1.0) * longness;
-                tau_up = fmax(fmin(fmax(0.1 * notes[cur].dur, 0.018), 0.06) * regf, 0.012);
+                tau_up = fmin(fmax(0.1 * notes[cur].dur, 0.011), 0.025) * regf;
+            }
+            /* la note est-elle suivie d'un silence ? alors elle s'éteint doucement (fin de phrase) */
+            {
+                double end = notes[cur].start + notes[cur].dur;
+                phrase_end = cur + 1 >= n || notes[cur + 1].start - end > 0.1;
             }
         }
 
@@ -364,30 +397,36 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         double target_p = 0.0;
         if (nt && sounding) {
             double tn = t - nt->start;
-            double vib = 0.0;
+            double vib = 0.0, vib_a = 0.0;
             if (nt->trill) {
                 double x = tn / nt->dur;
                 if (x < 0.78) {
                     trill_ph += (7.5 + 6.0 * x / 0.78) / SR;
                     if (((int)trill_ph) % 2 == 0) target_m = nt->midi + nt->trill;
                 }
-            } else if (nt->dur > 0.42 && nt->vib > 0.0f) {
-                /* vibrato mesuré : ~4.75 Hz, ±14 cents, ±2.3 dB ; vitesse et ampleur qui flottent */
-                double depth = fmin(fmax((tn - 0.25) / 0.6, 0.0), 1.0) * nt->vib;
+            } else if (nt->dur > (trav ? TRAV_VIB_MIN_DUR : 0.42) && nt->vib > 0.0f) {
+                /* vibrato mesuré en concert : ~5.5 Hz, ±12 cents, ±2.5 dB, installé en ~0.3 s ;
+                 * vitesse et ampleur qui flottent */
+                double depth = fmin(fmax((tn - 0.08) / 0.3, 0.0), 1.0) * nt->vib;
                 depth *= 0.85 + 0.2 * wander(&w_vdepth, a_slow);
                 vib_ph += (vib_rate + 0.3 * wander(&w_vrate, a_slow)) / SR;
                 vib = depth * sin(2.0 * PI * vib_ph);
+                /* mesuré : intensité et hauteur ne varient pas en phase (corrélation ~0.3) */
+                vib_a = depth * sin(2.0 * PI * vib_ph + 1.6);
             }
             double reg = 0.82 + 0.3 * (nt->midi - 62.0) / 24.0;
             /* plus on joue doucement, moins le souffle est stable */
             double unsteady = fmin(pow(0.6 / fmax(nt->dyn, 0.2), 2.0), 3.0);
-            target_p = nt->dyn * reg * (1.0 + VIB_PRESS * vib + PRESS_DRIFT * unsteady * drift_p);
+            target_p = nt->dyn * reg * (1.0 + VIB_PRESS * vib_a + PRESS_DRIFT * unsteady * drift_p);
             target_m += vib_cents / 100.0 * vib + PITCH_DRIFT * drift_f;
             if (trav) target_m += PITCH_JITTER * wander(&w_jit, a_jit);
         }
 
         m += (target_m - m) * one_pole(nt && nt->trill ? 0.0025 : 0.006);
-        P += (target_p - P) * (target_p > P ? one_pole(tau_up) : a_down);
+        double a_rel = phrase_end ? one_pole(REL_PHRASE) : a_down;
+        P += (target_p - P) * (target_p > P ? one_pole(tau_up) : a_rel);
+        /* l'air : même attaque, mais en fin de phrase il continue un peu après le son */
+        Pa += (target_p - Pa) * (target_p > Pa ? one_pole(tau_up) : (phrase_end ? one_pole(REL_AIR) : a_down));
         blip *= 1.0 - one_pole(0.015);
         double Pe = P * (1.0 - 0.08 * blip);
         if (Pe < 0.0) Pe = 0.0;
@@ -401,7 +440,10 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         const int H = MAX_H;
         if ((i & 15) == 0) {
             double reg = nt ? 0.82 + 0.3 * (nt->midi - 62.0) / 24.0 : 1.0;
-            harm_levels(m, (Pe / reg - 0.35) / 0.25, H, lev);
+            /* mesuré : dès les 25 premières ms, le timbre est presque celui de la note tenue */
+            double Pt = Pe;
+            if (nt && sounding && nt->dyn * reg > Pe) Pt = Pe + ATK_TIMBRE * (nt->dyn * reg - Pe);
+            harm_levels(m, (Pt / reg - 0.35) / 0.25, H, lev);
         }
         double tone = 0.0;
         for (int k = 0; k < H; k++) {
@@ -442,18 +484,31 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         double broad_eff = broad * nreg + broad_low * (1.0 - nreg) * 1.6;
         /* flûte moderne (Iowa) : le souffle relatif augmente avec la nuance ; traverso (BWV 1013) :
          * mesuré à peu près constant, donc il suit le son */
-        double air_p = trav ? pow(Pe, NOISE_EXP_TRAV) * pow(0.6, 2.5 - NOISE_EXP_TRAV) : pow(Pe, 2.5);
+        double Pae = fmax(Pa, Pe);
+        double air_k = trav ? pow(0.6, 2.5 - NOISE_EXP_TRAV) : NOISE_MODERN_HALL;
+        double air_p = trav ? pow(Pae, NOISE_EXP_TRAV) * air_k : pow(Pae, 2.5) * air_k;
         /* traverso : mesuré ~6 dB moins soufflé que la flûte moderne dans le grave et le médium */
-        if (trav) air_p *= 0.5 + 0.5 * fmin(fmax((m - 72.0) / 6.0, 0.0), 1.0);
+        double air_r = trav ? 0.5 + 0.5 * fmin(fmax((m - 72.0) / 6.0, 0.0), 1.0) : 1.0;
+        air_p *= air_r;
         double air = (pitched * NOISE_PITCHED * nreg + broad_eff * NOISE_BROAD) * air_p * 2.15;
+        /* bouffée d'air du coup de langue : mesurée +3 à +5 dB au-dessus du souffle tenu,
+         * pendant ~20 ms ; montée de 3 ms (pas de clic), bruit doux sans résonance */
+        if (burst_t < 0.08 && nt) {
+            double e = (1.0 - exp(-burst_t / 0.003)) * exp(-burst_t / 0.018);
+            double reg = 0.82 + 0.3 * (nt->midi - 62.0) / 24.0, Pn = nt->dyn * reg;
+            double sus = (trav ? pow(Pn, NOISE_EXP_TRAV) : pow(Pn, 2.5)) * air_k * air_r;
+            double bn = svf(&bu1, w, 3500.0f, 0.2f).lp;
+            air += (broad_eff * 0.6 + bn * 0.4) * NOISE_BROAD * 2.15 * sus * BURST * e * 2.0;
+        }
+        burst_t += 1.0 / SR;
 
         double inhale = 0.0;
         if (cur + 1 < n && !sounding) {
             double gs = nt ? nt->start + nt->dur : 0.0;
             double ge = notes[cur + 1].start;
             if (ge - gs > 0.15) {
-                double w0 = fmax(gs + 0.015, ge - 0.42), w1 = ge - 0.03;
-                if (t > w0 && t < w1) {
+                double w0 = fmax(gs + 0.12, ge - 0.42), w1 = ge - 0.03;
+                if (w1 - w0 > 0.1 && t > w0 && t < w1) {
                     double x = (t - w0) / (w1 - w0);
                     double e = sin(PI * x) * (0.6 + 0.4 * x);
                     inhale = (svf(&inh1, w, 1100.0f, 0.25f).bp * 0.8 + svf(&inh2, w, 2500.0f, 0.1f).lp * 0.15) * e * 0.035;

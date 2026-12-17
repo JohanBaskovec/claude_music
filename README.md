@@ -109,3 +109,29 @@ Ce que cette comparaison a appris au modèle (timbre « traverso », par défaut
   suivie d'un grand saut (basse d'une polyphonie implicite), 1,35 au troisième temps ; le temps
   fort n'est pas joué plus fort. Niveau variable de quelques dB d'une note à l'autre.
 - **Hauteur** : petite instabilité rapide permanente ; vibrato surtout d'intensité.
+
+### Cinq flûtistes en concert, sans partition
+
+Troisième étape : d'autres flûtistes, d'autres salles (Wikimedia Commons, licences libres) :
+*Syrinx* de Debussy (Sarah Bassingthwaighte, flûte moderne), Caprices 1 et 8 de Stamitz
+(Kristina Martincová, en concert), deux Caprices de Karg-Elert, plus le BWV 1013 d'Alex Murray.
+Pas besoin de partition : ces pièces sont monophoniques, `tools/transcribe.py` retrouve les
+notes (validé sur le BWV 1013 : 92 % des notes retrouvées, attaques à 2 ms près).
+
+```sh
+python3 tools/transcribe.py syrinx.wav tr.json                    # notes + diapason
+TUNE_CENTS=-19 python3 tools/perf_analyze.py tr.json syrinx.wav perf.json
+python3 tools/sound_analyze.py tr.json syrinx_stereo.wav snd.json -19   # attaques, fins, vibrato, salle
+python3 tools/perf_render.py perf.json notes.txt model_al.json && bin/render_notes notes.txt model.wav arm
+#   (m = flûte moderne) puis mêmes analyses sur model.wav, et :
+python3 tools/sound_compare.py syrinx:snd.json:snd_model.json
+```
+
+Ce que les cinq s'accordent à faire, et que le modèle fait désormais :
+
+- **Attaque** : une petite bouffée d'air (+3 à +5 dB au-dessus du souffle tenu, ~20 ms), et le
+  timbre de la note est là d'emblée (le modèle commençait terne, harmoniques en retard).
+- **Fin de phrase** : le son s'éteint en 90–140 ms, pas net, et l'air un peu après lui.
+- **Vibrato** (flûte moderne) : 5,3–5,7 Hz, ±11–14 cents, ±2–3 dB, installé en ~0,3 s, hauteur
+  et intensité déphasées. Le traverso baroque ne vibre que sur quelques notes longues (12 %).
+- **Souffle** : en salle, la flûte moderne paraît ~6 dB moins soufflée que de près (Iowa).

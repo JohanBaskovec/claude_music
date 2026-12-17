@@ -166,3 +166,20 @@ python3 tools/attack_hf.py tr.json syrinx.wav -19               # aigu des attaq
 - **L'inspiration** entre les phrases était un souffle large bande : elle est désormais sombre
   et discrète.
 
+Restait un chuintement « cymbale » *pendant* les notes, alors que le niveau du souffle tenu était
+déjà celui des vrais flûtistes. En cause, sa texture : `tools/noise_texture.py` retire le son
+de chaque note tenue (moyenne synchrone sur la période) et examine ce qui reste.
+
+```sh
+python3 tools/noise_texture.py tr.json syrinx.wav -19   # souffle tenu : peigne, pulsation, niveau
+```
+
+- Chez les cinq flûtistes, le souffle est **filtré par le tube** : +9 à +12 dB près des
+  harmoniques par rapport à mi-chemin vers 1–3 kHz, de moins en moins vers l'aigu. Il est
+  aussi **légèrement pulsé** au rythme de la note au-dessus de 3 kHz (énergie ±4 à 16 %).
+  Le modèle produisait un bruit plat et constant ; un tel bruit ne fusionne pas avec le son,
+  l'oreille l'entend comme une source à part.
+- Le souffle passe maintenant dans un peigne accordé sur la période, avec des pertes vers
+  l'aigu dans la boucle (comme un tuyau), puis sa partie aiguë est modulée à chaque période.
+  Mesuré avec la salle : peigne +8 à +10 dB vers 1–3 kHz, pulsation 0,08 à 0,13.
+

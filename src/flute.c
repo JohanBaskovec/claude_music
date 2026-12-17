@@ -5,8 +5,10 @@
  *  - Un son presque sinusoïdal, dont les harmoniques dépendent du registre
  *    (grave riche et voilé, aigu presque pur) et de la pression du souffle.
  *  - Chaque harmonique fluctue légèrement et indépendamment (rien n'est figé).
- *  - Du bruit de souffle : turbulence étroite autour des premiers harmoniques,
- *    plus un fond doux coupé dans l'aigu.
+ *  - Du bruit de souffle : turbulence étroite autour des premiers harmoniques, plus un fond
+ *    doux coupé dans l'aigu, filtré par le tube (il résonne près des harmoniques) et un peu
+ *    pulsé à chaque période : c'est ce qui le fait fondre dans le son au lieu de s'entendre
+ *    comme un chuintement à part.
  *  - Deux timbres : flûte moderne (Iowa) ou traverso baroque (enregistrement de BWV 1013),
  *    avec la justesse propre à chaque doigté du traverso.
  *  - Le coup de langue : la pression baisse puis remonte ; une petite bouffée d'air
@@ -321,6 +323,23 @@ static void harm_levels(double m, double x, int H, double *out)
 #ifndef REL_AIR
 #define REL_AIR 0.15       /* ...et l'air un peu après lui */
 #endif
+/* le souffle tenu, mesuré sur cinq flûtistes une fois le son retiré (tools/noise_texture.py) :
+ * il est filtré par le tube (plus fort près des harmoniques : +9 à +15 dB vers 1–3 kHz, de moins
+ * en moins vers l'aigu) et, au-dessus de ~3 kHz, légèrement pulsé au rythme de la note */
+#ifndef COMB_G
+#define COMB_G 0.75        /* résonance du tube sur le souffle (gain de boucle du peigne) */
+#endif
+#ifndef COMB_LP
+#define COMB_LP 2000.0     /* pertes du tube : la résonance s'efface vers l'aigu */
+#endif
+#ifndef COMB_GAIN
+#define COMB_GAIN 1.5      /* le peigne range le souffle près des harmoniques : on rend ~3.5 dB
+                            * (souffle entre les harmoniques calé sur les cinq flûtistes) */
+#endif
+#ifndef NOISE_PULSE
+#define NOISE_PULSE 0.08   /* modulation du souffle aigu à chaque période (mesuré : ±4 à 16 %
+                            * d'énergie, salle comprise) */
+#endif
 #ifndef NOISE_MODERN_HALL
 #define NOISE_MODERN_HALL 0.5 /* en salle, la flûte moderne souffle ~6 dB de moins que de près (Iowa) */
 #endif
@@ -367,7 +386,14 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     double lev[MAX_H] = { 0 }, lev_s[MAX_H] = { 0 }, amp_k[MAX_H] = { 0 }, blip_drive = 0.0;
     Wander w_pitch = { 0 }, w_press = { 0 }, w_vrate = { 0 }, w_vdepth = { 0 }, w_jit = { 0 }, w_harm[MAX_H + 1];
     memset(w_harm, 0, sizeof w_harm);
-    SVF nz1 = { 0 }, nz2 = { 0 }, nz3 = { 0 }, bb1 = { 0 }, bb2 = { 0 }, inh1 = { 0 }, inh2 = { 0 };
+    SVF nz1 = { 0 }, nz2 = { 0 }, nz3 = { 0 }, bb1 = { 0 }, bb2 = { 0 }, inh1 = { 0 }, inh2 = { 0 }, pu1 = { 0 };
+    enum { CB = 2048 };
+    double cbuf[CB] = { 0 }, comb_lp = 0.0;
+    int cpos = 0;
+    /* énergie d'un bruit blanc dans un peigne à rétroaction g : 1 / (1 - g^2) (borne haute) */
+    const double comb_norm = sqrt(1.0 - COMB_G * COMB_G);
+    const double a_cl = 1.0 - exp(-2.0 * PI * COMB_LP / SR);
+    const double cl_delay = (1.0 - a_cl) / a_cl; /* retard de groupe du passe-bas, en échantillons */
     int cur = -1;
     const double a_down = one_pole(0.013), a_lev = one_pole(0.002), a_reg = one_pole(0.008);
     double nreg_s = 1.0, air_r_s = 0.5;
@@ -527,7 +553,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
                        + svf(&nz2, w, (float)(2.0 * f), 0.97f).bp * 0.035
                        + svf(&nz3, w, (float)(3.0 * f), 0.96f).bp * 0.02;
         /* deux passe-bas en cascade : le souffle s'éteint vite au-dessus de ~6 kHz (pas de "ts") */
-        double broad = svf(&bb1b, (float)svf(&bb1, w, NOISE_LP, 0.4f).lp, NOISE_LP, 0.4f).lp;
+        double broad_raw = svf(&bb1b, (float)svf(&bb1, w, NOISE_LP, 0.4f).lp, NOISE_LP, 0.4f).lp;
         double broad_low = svf(&bb2, w, 1500.0f, 0.29f).lp;
         /* mesuré : le souffle relatif augmente avec la nuance (~+9 dB de pp à ff)
          * et diminue dans l'aigu */
@@ -535,7 +561,25 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         nreg_s += (fmin(fmax(1.0 - (m - 66.0) * 0.03, 0.3), 1.0) - nreg_s) * a_reg;
         const double nreg = nreg_s;
         /* dans l'aigu, on garde la partie grave du souffle et on atténue le reste */
-        double broad_eff = (broad * nreg + broad_low * (1.0 - nreg) * 1.6) * 1.15;
+        double broad_eff = (broad_raw * nreg + broad_low * (1.0 - nreg) * 1.6) * 1.15;
+        /* le tube : peigne accordé sur la période, avec des pertes vers l'aigu dans la boucle */
+        {
+            double T = (double)SR / f - cl_delay;
+            if (T < 2.0) T = 2.0;
+            if (T > CB - 2) T = CB - 2;
+            double rp = cpos - T;
+            if (rp < 0.0) rp += CB;
+            int i0 = (int)rp, i1 = (i0 + 1) % CB;
+            double fr = rp - i0, d = cbuf[i0] + (cbuf[i1] - cbuf[i0]) * fr;
+            comb_lp += (d - comb_lp) * a_cl;
+            double y = broad_eff + COMB_G * comb_lp;
+            cbuf[cpos] = y;
+            cpos = (cpos + 1) % CB;
+            broad_eff = y * comb_norm * COMB_GAIN;
+            /* au-dessus de ~3 kHz, le souffle pulse un peu avec la note */
+            double hi = broad_eff - svf(&pu1, (float)broad_eff, 3000.0f, 0.29f).lp;
+            broad_eff += hi * NOISE_PULSE * sin(2.0 * PI * ph);
+        }
         /* flûte moderne (Iowa) : le souffle relatif augmente avec la nuance ; traverso (BWV 1013) :
          * mesuré à peu près constant, donc il suit le son */
         double Pae = fmax(Pa, Pe);
@@ -558,7 +602,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             /* spectre mesuré sur cinq flûtistes : celui du souffle tenu, +7 à +10 dB vers
              * 1–2 kHz, un peu moins vers l'aigu (~-1.5 dB par bande) : c'est le même bruit,
              * plus fort, légèrement assombri ; jamais plus aigu que le souffle tenu */
-            double bn = svf(&bu2, (float)broad, 500.0f, 0.29f).hp;
+            double bn = svf(&bu2, (float)broad_raw, 500.0f, 0.29f).hp;
             const double a_bu = 1.0 - exp(-2.0 * PI * 2500.0 / SR);
             bu_lp += (bn - bu_lp) * a_bu;
             bu_lp2 += (bu_lp - bu_lp2) * a_bu;

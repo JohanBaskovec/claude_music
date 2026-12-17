@@ -399,6 +399,12 @@ static void harm_levels(double m, double x, int H, double *out)
 #define COMB_GAIN 1.5      /* le peigne range le souffle près des harmoniques : on rend ~3.5 dB
                             * (souffle entre les harmoniques calé sur les cinq flûtistes) */
 #endif
+#ifndef TRAV_PRES_CUT
+#define TRAV_PRES_CUT 7.0  /* dB : un peu sous le vrai flûtiste plutôt qu'au-dessus */
+#endif
+#ifndef PRES_HZ
+#define PRES_HZ 3600.0f
+#endif
 #ifndef AIR_HF
 #define AIR_HF 0.0065      /* niveau de l'air aigu : bandes 6–13 kHz à ~-50 dB sous la note (médiane de
                             * quatre flûtistes : -45 à -56) */
@@ -462,7 +468,8 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     double blip = 0.0, vib_ph = 0.0, tau_up = 0.03, burst_t = 1e9, Pa = 0.0;
     int phrase_end = 0;
     double pnom = 0.5;
-    SVF bu2 = { 0 }, bb1b = { 0 }, ah1 = { 0 }, ah2 = { 0 }, ah3 = { 0 };
+    SVF bu2 = { 0 }, bb1b = { 0 }, ah1 = { 0 }, ah2 = { 0 }, ah3 = { 0 }, pres = { 0 };
+    const double pres_g = (g_timbre == FLUTE_TRAVERSO ? pow(10.0, -TRAV_PRES_CUT / 20.0) : 1.0) - 1.0;
     double pa_hf = 0.0, ah_lp = 0.0;
     unsigned int ah_seed = 0x9E3779B9u; /* bruit propre à l'air aigu (indépendant du reste du souffle :
                                          * partager la même source creusait un trou vers 5–6 kHz,
@@ -724,6 +731,9 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         air_r_s += ((trav ? 0.5 + 0.5 * fmin(fmax((m - 72.0) / 6.0, 0.0), 1.0) : 1.0) - air_r_s) * a_reg;
         const double air_r = air_r_s;
         air_p *= air_r;
+        /* traverso : la zone de présence (2.5–4.5 kHz, là où l'oreille est la plus sensible) avait
+         * 2 à 5 dB de souffle de trop face au vrai flûtiste (BWV 1013) ; creux en cloche, Q ~1 */
+        if (pres_g != 0.0) broad_eff += pres_g * svf(&pres, (float)broad_eff, PRES_HZ, 0.5f).bp;
         double air = (pitched * NOISE_PITCHED * nreg + broad_eff * NOISE_BROAD) * air_p * 2.15;
         /* l'air aigu : au-dessus de ~5 kHz, le souffle d'une vraie flûte est un fond régulier
          * jusqu'à 13 kHz (mesuré sur cinq flûtistes, 15 à 25 dB de plus que ce qu'avait le

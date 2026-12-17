@@ -265,3 +265,12 @@ Le modèle a maintenant un **air aigu**, calé bande par bande sur la médiane d
 
 `tools/harm_fluct.py` a écarté une autre piste : les harmoniques aiguës du modèle ne scintillent pas
 trop. Chez les vrais flûtistes, elles bougent même plus et de façon moins liée (salle comprise).
+
+### Le souffle dans la zone de présence
+
+Un dernier « un peu de bruit » : où le souffle du modèle est-il plus audible que celui des vrais
+flûtistes ? (Bruit moins seuil de masquage, par bande critique, pendant les notes tenues.) Le modèle
+était au milieu de la fourchette des cinq flûtistes, mais face au vrai traverso (celui des deux
+morceaux), il avait 2 à 5 dB de souffle de trop entre 2,5 et 4,5 kHz : la zone où l'oreille est
+la plus sensible. Un creux en cloche (-7 dB à 3,6 kHz, Q ~1) sur le souffle du traverso, et
+seulement lui, le ramène au niveau du vrai flûtiste. La note n'est pas touchée.

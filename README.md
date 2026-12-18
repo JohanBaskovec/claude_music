@@ -82,6 +82,12 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
   lamento grave en 3/4, 8 variations contrastées (cantabile orné, soupirs liés avec éclair
   napolitain, vagues de doubles-croches, bariolage à deux voix, orage sur deux octaves, oasis
   *Maggiore* en mi majeur et retour chromatique tragique), puis retour transfiguré du thème.
+- `visage` — *Visage*, breakcore bizarre et hyper-technique en do mineur hongrois, 202 BPM,
+  2:58 (`songs/visage.c`). Dans l'esprit de Venetian Snares (*Detrimentalist* / *Your Face*) :
+  mesures impaires (`7/4`, `11/8`, `13/8`, `5/4`), 3 breaks synthétisés découpés tranche par
+  tranche (roulements drill'n'bass jusqu'au buzz 1/128, filtres acides, ring-mod, mélodies de
+  caisses claires au résonateur en peigne, gel granulaire), 303 acide, basse neuro-FM à formants
+  parlants, zaps modulaires, chœur de formants, cordes de chambre et célesta désaccordé.
 
 ## Calibration de la flûte sur de vrais enregistrements
 

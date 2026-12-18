@@ -77,6 +77,11 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
   3:55) : chaque note est sculptée à la main en C avec rubato mesure par mesure, respirations aux
   césures harmoniques et agréments baroques sur la reprise A' (appoggiatures, coulé, trilles,
   inégalité).
+- `chaconne` — *Chaconne en mi mineur*, composition baroque originale pour traverso seul
+  (`songs/chaconne.c`, 4:26, 80 mesures, 551 notes sculptées note par note en C). Thème de
+  lamento grave en 3/4, 8 variations contrastées (cantabile orné, soupirs liés avec éclair
+  napolitain, vagues de doubles-croches, bariolage à deux voix, orage sur deux octaves, oasis
+  *Maggiore* en mi majeur et retour chromatique tragique), puis retour transfiguré du thème.
 
 ## Calibration de la flûte sur de vrais enregistrements
 

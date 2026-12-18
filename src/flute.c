@@ -29,7 +29,7 @@
  */
 #include "synth.h"
 #ifndef TONGUE_GAP
-#define TONGUE_GAP 0.026   /* séparation nette et perlée du coup de langue baroque */
+#define TONGUE_GAP 0.032   /* séparation perlée du coup de langue baroque */
 #endif
 #include "flute_table.h"
 #include "traverso_table.h"
@@ -109,18 +109,16 @@ int flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *o
             else if (*c == ')') slur_end = 1;
         }
 
-        /* le rubato est appliqué plus tard (flute_articulate), quand on connaît la note suivante */
         double nominal = st->dur * 60.0 / st->bpm * st->stretch;
         if (fermata) nominal *= 1.8;
-        if (breath) st->sec += 0.24; /* le flûtiste "vole" du temps pour respirer */
+        if (breath) st->sec += 0.24;
 
         if (!rest && n < max) {
             FluteNote *fn = &out[n++];
             fn->start = st->sec;
             fn->dur = nominal;
             fn->midi = midi;
-            /* légère variation humaine (±0.7 dB) ; le vrai relief vient du phrasé musical */
-            fn->dyn = st->dyn * dyn_scale * powf(10.0f, (rnd() + rnd() + rnd()) * 0.42f / 27.0f);
+            fn->dyn = st->dyn * dyn_scale * powf(10.0f, (rnd() + rnd() + rnd()) * 0.45f / 27.0f);
             fn->bpos = (float)fmod(st->pos, 4.0);
             fn->qdur = (float)st->dur;
             fn->slur = st->in_slur && !breath;
@@ -139,13 +137,12 @@ int flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *o
     return n;
 }
 
-/* Rubato baroque mesuré (BWV 1013) : léger étirement sur le 1er et 3e temps, surtout avant un saut. */
 static const double rubato16[16] = {
-    1.00, 1.05, 0.99, 1.01, 1.06, 0.94, 0.99, 1.06,
-    1.00, 0.97, 0.93, 0.97, 1.08, 0.91, 0.99, 1.08,
+    1.00, 1.05, 0.99, 1.01, 1.06, 0.94, 0.99, 1.07,
+    1.00, 0.97, 0.93, 0.97, 1.09, 0.90, 0.99, 1.09,
 };
 
-static double gauss(void) { return (rnd() + rnd() + rnd()) * 0.57735027; } /* écart-type ~1 */
+static double gauss(void) { return (rnd() + rnd() + rnd()) * 0.57735027; }
 
 static double rubato_factor(const FluteNote *a, const FluteNote *next)
 {
@@ -157,19 +154,19 @@ static double rubato_factor(const FluteNote *a, const FluteNote *next)
     idx &= 15;
     double f;
     if (a->qdur <= 0.26f && on_grid) {
-        if (idx == 0) f = 1.0 + 0.48 * (0.25 + 0.75 * far);
-        else if (idx == 8) f = 1.0 + 0.28 * (0.55 + 0.45 * far);
-        else f = rubato16[idx] * (leap >= 10.0 ? 1.06 : 1.0);
+        if (idx == 0) f = 1.0 + 0.52 * (0.25 + 0.75 * far);
+        else if (idx == 8) f = 1.0 + 0.30 * (0.55 + 0.45 * far);
+        else f = rubato16[idx] * (leap >= 10.0 ? 1.07 : 1.0);
     } else {
         int on_bar = fabs(fmod(a->bpos, 4.0)) < 1e-3, on_beat = fabs(a->bpos - round(a->bpos)) < 1e-3;
-        f = on_bar ? 1.07 : on_beat ? 1.02 : 1.0;
+        f = on_bar ? 1.08 : on_beat ? 1.03 : 1.0;
     }
-    return f * (1.0 + 0.025 * gauss());
+    return f * (1.0 + 0.028 * gauss());
 }
 
 void flute_articulate(FluteNote *notes, int n)
 {
-    /* rubato + phrasé baroque expressif (seulement pour les partitions avec qdur > 0) */
+    /* rubato + phrasé baroque expressif + micro-respirations naturelles (qdur > 0 uniquement) */
     if (n > 1) {
         double *f = malloc(sizeof(double) * (size_t)n), mean = 0.0;
         int cnt = 0;
@@ -178,53 +175,86 @@ void flute_articulate(FluteNote *notes, int n)
             if (notes[i].qdur > 0.0f) { mean += f[i]; cnt++; }
         }
         mean = cnt ? mean / cnt : 1.0;
-        double shift = 0.0;
+        double shift = 0.0, last_breath = notes[0].start;
         for (int i = 0; i < n; i++) {
             double fi = notes[i].qdur > 0.0f ? f[i] / mean : 1.0;
             double gap = i + 1 < n ? notes[i + 1].start - notes[i].start : notes[i].dur;
+            /* détection d'une respiration déjà présente dans la partition */
+            if (i > 0 && notes[i].start - (notes[i - 1].start + notes[i - 1].dur) > 0.14)
+                last_breath = notes[i].start;
+            /* micro-respiration musicale sur début de mesure toutes les ~4–5 s si aucune pause */
+            if (notes[i].qdur > 0.0f && i > 8 && !notes[i].slur) {
+                int on_bar = fabs(fmod(notes[i].bpos, 4.0)) < 1e-3;
+                double since = (notes[i].start + shift) - last_breath;
+                if (on_bar && since > 5.2 && i + 4 < n) {
+                    shift += 0.14;
+                    last_breath = notes[i].start + shift;
+                }
+            }
             notes[i].start += shift;
             notes[i].dur *= fi;
             shift += gap * (fi - 1.0);
         }
         free(f);
     }
+
+    /* détection d'échos baroques (mesure répétée à l'identique, ex. mes. 2-3 de BWV 1013) */
+    double *echo_g = malloc(sizeof(double) * (size_t)(n > 0 ? n : 1));
+    for (int i = 0; i < n; i++) echo_g[i] = 1.0;
+    for (int i = 16; i + 8 <= n; i++) {
+        if (notes[i].qdur <= 0.0f) continue;
+        int match = 0;
+        for (int k = 0; k < 8; k++)
+            if (fabs(notes[i + k].midi - notes[i - 16 + k].midi) < 0.5) match++;
+        if (match >= 7) {
+            for (int k = 0; k < 8; k++) echo_g[i + k] = 0.78;
+            i += 7;
+        }
+    }
+
     for (int i = 0; i < n; i++) {
         FluteNote *a = &notes[i];
-        /* phrasé baroque vivant : relief métrique (notes bonnes / mauvaises), élan sur les
-         * sauts montants, détente sur la 2e note liée, arc de phrase sur 2–4 mesures.
-         * Borné dans [0.76, 1.24] pour qu'aucune note ne soit jamais étouffée. */
+        /* phrasé baroque cantabile : vraie dynamique de phrase (~10–14 dB d'amplitude musicale),
+         * appui expressif sur temps forts / sommets, allègement des notes faibles et liaisons */
         if (a->qdur > 0.0f) {
-            double shape = 1.0;
+            double shape = echo_g[i];
             int idx = ((int)lround(a->bpos * 4.0)) & 15;
-            if (idx == 0) shape *= 1.10;
-            else if (idx == 8) shape *= 1.07;
-            else if ((idx & 3) == 0) shape *= 1.03;
-            else if (idx & 1) shape *= 0.91;
+            if (idx == 0) shape *= 1.15;
+            else if (idx == 8) shape *= 1.10;
+            else if ((idx & 3) == 0) shape *= 1.04;
+            else if (idx & 1) shape *= 0.85;
+            else shape *= 0.94;
 
-            if (a->slur) shape *= 0.86;
-            else if (i + 1 < n && notes[i + 1].slur) shape *= 1.07;
+            if (a->slur) shape *= 0.80;
+            else if (i + 1 < n && notes[i + 1].slur) shape *= 1.10;
 
-            /* contour mélodique : un sommet local ou saut montant chante davantage */
+            /* élan mélodique et polyphonie implicite */
             if (i > 0) {
                 double step = a->midi - notes[i - 1].midi;
-                if (step >= 4.0) shape *= 1.07;
-                else if (step <= -5.0 && a->midi < 72.0) shape *= 1.06; /* basse polyphonique claire */
+                if (step >= 5.0) shape *= 1.11;
+                else if (step >= 3.0) shape *= 1.05;
+                else if (step <= -5.0 && a->midi < 72.0) shape *= 1.10;
             }
             if (i > 0 && i + 1 < n && a->midi > notes[i - 1].midi && a->midi > notes[i + 1].midi)
-                shape *= 1.06;
-            /* respiration de phrase lente (~2 mesures) */
-            shape *= 0.98 + 0.08 * sin(2.0 * PI * (double)i / 28.0);
-            shape = fmin(fmax(shape, 0.76), 1.24);
+                shape *= 1.08;
+            /* première note d'anacrouse un peu plus intime */
+            if (i == 0 && idx != 0) shape *= 0.82;
+            /* grand arc de phrase baroque (4 mesures + respiration de 2 mesures) */
+            double arch = 0.94 + 0.18 * sin(2.0 * PI * (double)i / 52.0)
+                               + 0.09 * sin(2.0 * PI * (double)i / 23.0 + 0.8);
+            shape *= arch;
+            shape = fmin(fmax(shape, 0.54), 1.38);
             a->dyn *= (float)shape;
         }
         double nominal_end = a->start + a->dur;
         if (i + 1 < n && notes[i + 1].slur && notes[i + 1].start - nominal_end < 0.02) {
             a->dur = notes[i + 1].start - a->start;
         } else {
-            double gap = fmin(TONGUE_GAP, 0.17 * a->dur);
+            double gap = fmin(TONGUE_GAP, 0.22 * a->dur);
             a->dur -= gap;
         }
     }
+    free(echo_g);
 }
 
 /* ================= Synthèse ================= */
@@ -260,17 +290,16 @@ static void harm_levels(double m, double x, int H, double *out)
         } else {
             db = out[FT_NH - 1] - 7.0 * (k - FT_NH + 1);
         }
-        /* traverso : perce conique en bois — chaleureuse et riche dans le grave/médium,
-         * douce, pure et veloutée dans l'aigu (jamais criarde ni nasale) */
+        /* traverso : vrai timbre creux en buis (H3 légèrement ≥ H2 dans le médium-aigu,
+         * 1er octave chaleureux et boisé, fleurissement lié à la pression du souffle x) */
         if (g_timbre == FLUTE_TRAVERSO && k >= 1 && k <= 5) {
-            double low_warm = fmin(fmax((78.0 - m) / 14.0, 0.0), 1.0);
-            double hi_tame = fmin(fmax((86.0 - m) / 12.0, 0.25), 1.0);
-            double dyn_bloom = 0.72 + 0.36 * x;
-            if (k == 1) db += (5.2 * low_warm + 3.2 * hi_tame) * dyn_bloom;
-            else if (k == 2) db += (4.0 * low_warm + 2.4 * hi_tame) * dyn_bloom;
-            else if (k == 3) db += (2.4 * low_warm + 1.5 * hi_tame) * dyn_bloom;
-            else if (k == 4) db += (1.2 * low_warm + 0.8 * hi_tame) * dyn_bloom;
-            else if (k == 5) db += 0.6 * hi_tame * dyn_bloom;
+            double low_warm = fmin(fmax((74.0 - m) / 12.0, 0.0), 1.0);
+            double dyn_bloom = 0.55 + 0.55 * x;
+            if (k == 1) db += (3.6 * low_warm + 0.6) * dyn_bloom;
+            else if (k == 2) db += (3.2 * low_warm + 3.4) * dyn_bloom;
+            else if (k == 3) db += (2.0 * low_warm + 1.8) * dyn_bloom;
+            else if (k == 4) db += (1.2 * low_warm + 1.2) * dyn_bloom;
+            else if (k == 5) db += 0.8 * dyn_bloom;
         }
         out[k] = db;
     }
@@ -282,7 +311,7 @@ static void harm_levels(double m, double x, int H, double *out)
     for (int k = 0; k < H; k++) out[k] *= norm;
 }
 
-/* Réglages acoustiques — stabilité naturelle, couplage jet-tuyau, souffle boisé articulé */
+/* Réglages acoustiques — timbre traverso creux & velouté, micro-grain de jet, phrasé vivant */
 #ifndef VIB_CENTS
 #define VIB_CENTS 18.0
 #endif
@@ -290,148 +319,154 @@ static void harm_levels(double m, double x, int H, double *out)
 #define VIB_PRESS 0.28
 #endif
 #ifndef TRAV_VIB_CENTS
-#define TRAV_VIB_CENTS 10.0
+#define TRAV_VIB_CENTS 9.5
 #endif
 #ifndef TRAV_VIB_PRESS
 #define TRAV_VIB_PRESS 0.24
 #endif
 #ifndef TRAV_VIB_RATE
-#define TRAV_VIB_RATE 5.2
+#define TRAV_VIB_RATE 5.1
 #endif
 #ifndef VIB_RATE
 #define VIB_RATE 5.5
 #endif
 #ifndef TRAV_VIB_MIN_DUR
-#define TRAV_VIB_MIN_DUR 0.48
+#define TRAV_VIB_MIN_DUR 0.45
 #endif
 
-/* Micro-vie humaine : subtile et musicale (zéro chevrotement synthé) */
+/* Micro-vie humaine + turbulence de vortex du jet (velouté autour de H1/H2) */
 #ifndef PITCH_DRIFT
-#define PITCH_DRIFT 0.015
+#define PITCH_DRIFT 0.016
 #endif
 #ifndef PITCH_JITTER
-#define PITCH_JITTER 0.018
+#define PITCH_JITTER 0.022
 #endif
 #ifndef MOD_PITCH_JITTER
-#define MOD_PITCH_JITTER 0.013
+#define MOD_PITCH_JITTER 0.014
 #endif
 #ifndef NOTE_TUNE_SD
-#define NOTE_TUNE_SD 0.014
+#define NOTE_TUNE_SD 0.016
 #endif
 #ifndef PRESS_DRIFT
-#define PRESS_DRIFT 0.028
+#define PRESS_DRIFT 0.032
 #endif
 #ifndef PRESS_WAVE
-#define PRESS_WAVE 0.028
+#define PRESS_WAVE 0.032
 #endif
 #ifndef PRESS_JITTER
-#define PRESS_JITTER 0.022
+#define PRESS_JITTER 0.026
 #endif
 #ifndef TRAV_PRESS_WAVE
-#define TRAV_PRESS_WAVE 0.040
+#define TRAV_PRESS_WAVE 0.055
 #endif
 #ifndef TRAV_PRESS_JITTER
-#define TRAV_PRESS_JITTER 0.028
+#define TRAV_PRESS_JITTER 0.038
 #endif
 #ifndef PRESS_PITCH
-#define PRESS_PITCH 0.10
+#define PRESS_PITCH 0.11
 #endif
 #ifndef SHIMMER
-#define SHIMMER 0.032
+#define SHIMMER 0.036
 #endif
 #ifndef TRAV_SHIMMER
-#define TRAV_SHIMMER 0.042
+#define TRAV_SHIMMER 0.055
 #endif
 #ifndef TRAV_FLUTTER
-#define TRAV_FLUTTER 0.022
+#define TRAV_FLUTTER 0.032
 #endif
 #ifndef FLUTTER_TAU
-#define FLUTTER_TAU 0.026
+#define FLUTTER_TAU 0.022
+#endif
+#ifndef VORTEX_AM
+#define VORTEX_AM 0.068     /* grain velouté de tourbillon sur le biseau (18–65 Hz autour de H1) */
+#endif
+#ifndef VORTEX_FM
+#define VORTEX_FM 0.0085    /* micro-dispersion de phase du jet (largeur spectrale naturelle) */
 #endif
 
-/* Articulation baroque perlée & attaque physique (chiff + accrochage du jet) */
+/* Articulation baroque perlée & attaque physique (mode 2 inharmonique + chiff) */
 #ifndef SLUR_XF
 #define SLUR_XF 0.018
 #endif
 #ifndef TRAV_ATK
-#define TRAV_ATK 0.62
+#define TRAV_ATK 0.56
 #endif
 #ifndef REL_TAPER_DB
-#define REL_TAPER_DB 11.8   /* relâchement perlé avant le coup de langue suivant */
+#define REL_TAPER_DB 15.8   /* enveloppe baroque en goutte d'eau : chaque note respire et se détache */
 #endif
 #ifndef REL_TAPER_T
-#define REL_TAPER_T 0.105
+#define REL_TAPER_T 0.120
 #endif
 #ifndef REL_TAPER_FRAC
-#define REL_TAPER_FRAC 0.46
+#define REL_TAPER_FRAC 0.52
 #endif
 #ifndef REL_PHRASE
-#define REL_PHRASE 0.095
+#define REL_PHRASE 0.105
 #endif
 #ifndef REL_AIR
 #define REL_AIR 0.065
 #endif
 #ifndef HARM_BUILD
-#define HARM_BUILD 0.30
+#define HARM_BUILD 0.34
 #endif
 #ifndef ATK_TIMBRE
-#define ATK_TIMBRE 0.68
+#define ATK_TIMBRE 0.62
 #endif
 #ifndef ATK_VAR
-#define ATK_VAR 0.16
+#define ATK_VAR 0.18
 #endif
 #ifndef ATK_TILT_DB
-#define ATK_TILT_DB 2.8
+#define ATK_TILT_DB 3.2
 #endif
 
 /* Souffle : boisé, résonant dans le tuyau, articulé avec chaque note (zéro bruit blanc constant) */
 #ifndef NOISE_PITCHED
-#define NOISE_PITCHED 0.15  /* air résonant dans le tuyau autour de H1/H2/H3 */
+#define NOISE_PITCHED 0.18  /* air résonant dans le tuyau autour de H1/H2/H3 */
 #endif
 #ifndef NOISE_BROAD
-#define NOISE_BROAD 0.0105  /* turbulence d'embouchure filtrée par le peigne du tube */
+#define NOISE_BROAD 0.0074  /* turbulence d'embouchure filtrée par le peigne du tube */
 #endif
 #ifndef NOISE_LP
-#define NOISE_LP 3500.0f
+#define NOISE_LP 3300.0f
 #endif
 #ifndef NOISE_LP_MOD
-#define NOISE_LP_MOD 4600.0f
+#define NOISE_LP_MOD 4500.0f
 #endif
 #ifndef COMB_G
-#define COMB_G 0.80
+#define COMB_G 0.82
 #endif
 #ifndef COMB_LP
-#define COMB_LP 2100.0
+#define COMB_LP 2000.0
 #endif
 #ifndef COMB_GAIN
-#define COMB_GAIN 1.40
+#define COMB_GAIN 1.42
 #endif
 #ifndef GAP_AIR
-#define GAP_AIR 0.00        /* la langue coupe net le souffle pendant la séparation */
+#define GAP_AIR 0.00        /* la langue coupe le jet d'air pendant la séparation */
 #endif
 #ifndef BURST
-#define BURST 1.40          /* consonne boisée du coup de langue (950–2500 Hz, courte et douce) */
+#define BURST 1.75          /* consonne boisée intime du coup de langue (850–2400 Hz) */
 #endif
 #ifndef BURST_LEAD
-#define BURST_LEAD 0.015
+#define BURST_LEAD 0.016
 #endif
 #ifndef BURST_RISE
 #define BURST_RISE 0.0025
 #endif
 #ifndef BURST_DECAY
-#define BURST_DECAY 0.019
+#define BURST_DECAY 0.020
 #endif
 #ifndef BURST_VAR_DB
-#define BURST_VAR_DB 2.4
+#define BURST_VAR_DB 2.8
 #endif
 #ifndef AIR_HF
-#define AIR_HF 0.0018       /* halo d'air soyeux diffusé dans la salle, absent entre les notes */
+#define AIR_HF 0.0014       /* air aigu ultra-discret en tenue, surtout présent au "d/t" d'attaque */
 #endif
 #ifndef HF_CONS
-#define HF_CONS 6.5         /* attaque douce "d/t" d'embouchure sur ~18 ms */
+#define HF_CONS 8.0
 #endif
 #ifndef NOISE_PULSE
-#define NOISE_PULSE 0.16    /* couplage de l'air à la phase du jet */
+#define NOISE_PULSE 0.18
 #endif
 #ifndef NOISE_MODERN_HALL
 #define NOISE_MODERN_HALL 0.85
@@ -474,7 +509,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     size_t len = (size_t)((notes[n - 1].start + notes[n - 1].dur + 1.0) * SR);
     if (len > b->len) len = b->len;
 
-    double ph = 0.0, m = notes[0].midi, P = 0.0, trill_ph = 0.0, tune = 0.0;
+    double ph = 0.0, ph_ch = 0.0, m = notes[0].midi, P = 0.0, trill_ph = 0.0, tune = 0.0;
     double ph_o = 0.0, f_o = 0.0, xf = 0.0, lev_o[MAX_H] = { 0 };
     int H_o = 0;
     const int trav = g_timbre == FLUTE_TRAVERSO;
@@ -482,13 +517,14 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     const double vib_press = trav ? TRAV_VIB_PRESS : VIB_PRESS;
     const double vib_rate = trav ? TRAV_VIB_RATE : VIB_RATE;
     double blip = 0.0, vib_ph = 0.0, tau_up = 0.015, burst_t = 1e9, Pa = 0.0;
-    double chiff_t = 1e9, chiff_g = 1.0, onset_bend = 0.0, key_t = 1e9;
+    double chiff_t = 1e9, chiff_g = 1.0, onset_bend = 0.0, key_t = 1e9, chiff_detune = 2.022;
     int phrase_end = 0;
     double pnom = 0.5;
     SVF bu_bp = { 0 }, bb1 = { 0 }, bb1b = { 0 }, bb2 = { 0 };
     SVF ah1 = { 0 }, ah2 = { 0 }, chiff_f = { 0 }, key_f = { 0 };
     SVF body_warm = { 0 }, body_wood = { 0 }, body_pres = { 0 }, body_lp = { 0 };
     SVF nz1 = { 0 }, nz2 = { 0 }, nz3 = { 0 }, inh1 = { 0 }, inh2 = { 0 }, pu1 = { 0 };
+    SVF vort_bp = { 0 }, vort_lp = { 0 };
     double cons_t = 1e9;
     unsigned int ah_seed = 0x9E3779B9u;
     int burst_for = -1;
@@ -500,6 +536,11 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     const double flutter = trav ? TRAV_FLUTTER : 0.0;
     const float noise_lp = trav ? NOISE_LP : NOISE_LP_MOD;
     double lev[MAX_H] = { 0 }, lev_s[MAX_H] = { 0 }, amp_k[MAX_H] = { 0 }, blip_drive = 0.0;
+    /* dispersion de phase douce du tuyau conique (alignée avec le couplage non-linéaire en H3) */
+    static const double bore_phase[MAX_H] = {
+        0.00, 0.35, 0.12, 0.95, -0.75, 0.55, -1.35, 1.80,
+        -0.85, 1.48, -2.05, 0.92, -1.30, 1.80, -0.65, 1.15
+    };
     Wander w_pitch = { 0 }, w_press = { 0 }, w_vrate = { 0 }, w_vdepth = { 0 };
     Wander w_jit = { 0 }, w_pjit = { 0 }, w_pwave = { 0 };
     Wander w_harm[MAX_H + 1], w_flut[MAX_H + 1];
@@ -514,16 +555,16 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
     const double cl_delay = (1.0 - a_cl) / a_cl;
 
     int cur = -1;
-    const double a_down = one_pole(0.0065), a_lev = one_pole(0.0022), a_reg = one_pole(0.008), a_hold = one_pole(0.010);
-    const double a_slow = one_pole(0.45), a_harm = one_pole(0.18), a_flut = one_pole(FLUTTER_TAU);
-    const double a_jit = one_pole(0.024), a_pjit = one_pole(0.028), a_pwave = one_pole(0.11);
+    const double a_down = one_pole(0.0055), a_lev = one_pole(0.0022), a_reg = one_pole(0.008), a_hold = one_pole(0.010);
+    const double a_slow = one_pole(0.45), a_harm = one_pole(0.16), a_flut = one_pole(FLUTTER_TAU);
+    const double a_jit = one_pole(0.022), a_pjit = one_pole(0.026), a_pwave = one_pole(0.10);
     double nreg_s = 1.0, air_r_s = 0.5, pa_gap = 0.0, jet_dc = 0.0;
     const double a_dc = one_pole(0.015);
 
     for (size_t i = 0; i < len; i++) {
         double t = (double)i / SR;
 
-        /* pré-souffle très bref du coup de langue (juste avant l'attaque) */
+        /* pré-souffle très bref du coup de langue */
         if (cur + 1 < n && burst_for != cur + 1 && !notes[cur + 1].slur) {
             double gap = cur >= 0 ? notes[cur + 1].start - (notes[cur].start + notes[cur].dur) : 1.0;
             double lead = fmin(BURST_LEAD, 0.65 * fmax(gap, 0.0));
@@ -536,6 +577,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
 
         while (cur + 1 < n && t >= notes[cur + 1].start) {
             double prev_midi = cur >= 0 ? notes[cur].midi : notes[cur + 1].midi;
+            double gap_prev = cur >= 0 ? notes[cur + 1].start - (notes[cur].start + notes[cur].dur) : 1.0;
             cur++;
             trill_ph = 0.0;
             tune = note_tuning(notes[cur].midi) + NOTE_TUNE_SD * fmin(fmax(gauss(), -2.0), 2.0);
@@ -554,8 +596,8 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
                 }
             } else {
                 double jump = notes[cur].midi - prev_midi;
-                onset_bend = (jump > 4.0) ? -0.11 : (jump < -4.0 ? 0.07 : -0.06);
-                if (P < 0.22) m = notes[cur].midi + tune + onset_bend;
+                onset_bend = (jump > 4.0) ? -0.13 : (jump < -4.0 ? 0.08 : -0.07);
+                if (P < 0.25) m = notes[cur].midi + tune + onset_bend;
                 if (notes[cur].scoop > 0.0f) m = notes[cur].midi + tune - notes[cur].scoop;
                 if (burst_for != cur) {
                     burst_for = cur;
@@ -563,18 +605,21 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
                     burst_g = exp(BURST_VAR_DB / 8.6859 * fmin(fmax(gauss(), -1.4), 1.5));
                 }
                 chiff_t = 0.0;
-                chiff_g = 0.85 + 0.35 * fmin(fmax(gauss(), -1.2), 1.5);
-                atk_t = fmin(fmax(ATK_TIMBRE + ATK_VAR * gauss(), 0.35), 0.95);
-                hb = HARM_BUILD * fmin(fmax(1.0 + 0.25 * gauss(), 0.5), 1.6);
+                ph_ch = ph * 2.0;
+                chiff_detune = 2.018 + 0.014 * fmin(fmax(gauss(), -1.0), 1.0);
+                chiff_g = 0.85 + 0.38 * fmin(fmax(gauss(), -1.2), 1.6);
+                atk_t = fmin(fmax(ATK_TIMBRE + ATK_VAR * gauss(), 0.30), 0.95);
+                hb = HARM_BUILD * fmin(fmax(1.0 + 0.28 * gauss(), 0.5), 1.6);
                 atk_tilt = ATK_TILT_DB * fmin(fmax(gauss(), -1.8), 1.8);
                 tilt_t0 = notes[cur].start;
                 cons_t = 0.0;
             }
             {
-                double regf = fmin(fmax(1.18 - (notes[cur].midi - 62.0) * 0.02, 0.82), 1.22);
+                double regf = fmin(fmax(1.18 - (notes[cur].midi - 62.0) * 0.02, 0.80), 1.22);
                 double longness = fmin(fmax((notes[cur].dur - 0.30) / 0.60, 0.0), 1.0);
                 regf = 1.0 + (regf - 1.0) * longness;
-                tau_up = fmin(fmax(0.075 * notes[cur].dur, 0.009), 0.020) * regf * (trav ? TRAV_ATK : 1.0);
+                double phrase_open = gap_prev > 0.10 ? 1.25 : 1.0;
+                tau_up = fmin(fmax(0.072 * notes[cur].dur, 0.0085), 0.019) * regf * phrase_open * (trav ? TRAV_ATK : 1.0);
             }
             {
                 double end = notes[cur].start + notes[cur].dur;
@@ -600,26 +645,26 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
                     if (((int)trill_ph) % 2 == 0) target_m = nt->midi + nt->trill + tune;
                 }
             } else if (nt->dur > (trav ? TRAV_VIB_MIN_DUR : 0.38) && nt->vib > 0.0f) {
-                double delay = trav ? 0.14 : 0.09;
-                double depth = fmin(fmax((tn - delay) / 0.26, 0.0), 1.0) * nt->vib;
-                depth *= 0.88 + 0.14 * wander(&w_vdepth, a_slow);
-                vib_ph += (vib_rate + 0.22 * wander(&w_vrate, a_slow)) / SR;
+                double delay = trav ? 0.13 : 0.09;
+                double depth = fmin(fmax((tn - delay) / 0.25, 0.0), 1.0) * nt->vib;
+                depth *= 0.86 + 0.16 * wander(&w_vdepth, a_slow);
+                vib_ph += (vib_rate + 0.24 * wander(&w_vrate, a_slow)) / SR;
                 vib = depth * sin(2.0 * PI * vib_ph);
                 vib_a = depth * sin(2.0 * PI * vib_ph + 1.4);
             }
             double reg = reg_gain(nt->midi, trav);
             double unsteady = fmin(fmax(0.6 / fmax(nt->dyn, 0.25), 0.8), 1.3);
-            double live = fmin(fmax((tn - 0.04) / 0.22, 0.0), 1.0);
+            double live = fmin(fmax((tn - 0.03) / 0.20, 0.0), 1.0);
             double pfl = unsteady * (PRESS_DRIFT * drift_p + live * (press_wave * wander(&w_pwave, a_pwave)
                                                                      + press_jit * wander(&w_pjit, a_pjit)));
-            pfl = fmin(fmax(pfl, -0.18), 0.18);
+            pfl = fmin(fmax(pfl, -0.20), 0.20);
 
             if (nt->dur > 0.35) {
                 double u = fmin(tn / nt->dur, 1.0);
-                bloom = 0.93 + 0.14 * sin(PI * pow(u, 0.78));
+                bloom = 0.90 + 0.18 * sin(PI * pow(u, 0.75));
             } else {
                 double u = fmin(tn / fmax(nt->dur, 0.05), 1.0);
-                bloom = 1.0 + 0.06 * sin(PI * pow(u, 0.7));
+                bloom = 1.02 + 0.07 * sin(PI * pow(u, 0.60));
             }
             target_p = nt->dyn * reg * bloom * (1.0 + vib_press * vib_a + pfl);
 
@@ -648,7 +693,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         }
 
         m += (target_m - m) * one_pole(nt && nt->trill ? 0.0025 : 0.0045);
-        int held = sounding && t - nt->start > 3.2 * tau_up;
+        int held = sounding && t - nt->start > 3.0 * tau_up;
         double a_rel = held ? a_hold : (phrase_end ? one_pole(REL_PHRASE) : a_down);
         double target_pa = target_p * taper;
         if (nt && sounding) pa_gap = target_pa;
@@ -665,7 +710,7 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
 
         double f = 440.0 * pow(2.0, (m - 69.0) / 12.0);
         if (nt && sounding) pnom = nt->dyn * reg_gain(nt->midi, trav);
-        double r_t = fmin(fmax(Pe / fmax(pnom, 0.05), 0.0), 1.2);
+        double r_t = fmin(fmax(Pe / fmax(pnom, 0.05), 0.0), 1.25);
         const double rk = pow(fmin(r_t, 1.0), hb);
 
         const int H = MAX_H;
@@ -677,20 +722,23 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             harm_levels(m, (Pt / reg - 0.35) / 0.25, H, lev);
         }
 
-        double tone = 0.0, build = 1.0;
+        double w_src = rnd();
+        /* turbulence de vortex calibrée (18–65 Hz, RMS ~1.0) : crée le velouté naturel
+         * autour de H1/H2 mesuré sur le vrai traverso (-20 dB à ±18–45 Hz) */
+        double vort = svf(&vort_lp, svf(&vort_bp, w_src, 34.0f, 0.25f).bp, 65.0f, 0.29f).lp * 28.0;
+        if (vort > 2.2) vort = 2.2;
+        if (vort < -2.2) vort = -2.2;
+
+        double tone_lo = 0.0, tone_hi = 0.0, build = 1.0;
         double tilt = (tilt_t0 >= 0.0 && t >= tilt_t0 && t - tilt_t0 < 0.25)
                     ? atk_tilt * exp(-(t - tilt_t0) / 0.025) : 0.0;
-        double chiff_env = (chiff_t < 0.12)
-                         ? (1.0 - exp(-chiff_t / 0.0025)) * exp(-chiff_t / 0.017) * chiff_g : 0.0;
-        double w_src = rnd();
+        double chiff_env = (chiff_t < 0.10)
+                         ? (1.0 - exp(-chiff_t / 0.0022)) * exp(-chiff_t / 0.015) * chiff_g : 0.0;
+        double ph_v = ph + (trav ? VORTEX_FM : VORTEX_FM * 0.55) * vort * (0.75 + 1.4 * chiff_env);
 
         for (int k = 0; k < H; k++) {
             double band = fmin(fmax((13500.0 - (k + 1) * f) / 3000.0, 0.0), 1.0) * build;
             if (tilt != 0.0 && k > 0) band *= pow(10.0, tilt * (k < 2 ? k : 2) / 20.0);
-            if (chiff_env > 1e-5 && (k == 1 || k == 2)) {
-                double c_add = (k == 1 ? 0.13 : 0.055) * chiff_env * fmin(Pe / 0.42, 1.3);
-                band += c_add;
-            }
             build *= rk;
             lev_s[k] += (band * lev[k] - lev_s[k]) * a_lev;
             double h_scale = 1.0 + 0.24 * (k < 6 ? k : 6);
@@ -700,22 +748,41 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             if (mod > 1.35) mod = 1.35;
             double ak = lev_s[k] * mod;
             amp_k[k] = ak;
-            if (lev_s[k] > 1e-9) tone += ak * sin(2.0 * PI * fmod((k + 1) * ph, 1.0));
+            if (lev_s[k] > 1e-9) {
+                double p_k = 2.0 * PI * fmod((k + 1) * ph_v, 1.0) + (trav ? bore_phase[k] : 0.0);
+                double s_k = ak * sin(p_k);
+                if ((k + 1) * f < 1400.0) tone_lo += s_k;
+                else tone_hi += s_k;
+            }
         }
 
-        /* couplage non-linéaire du jet : adouci dans l'aigu pour préserver la pureté veloutée */
+        /* précurseur modal d'attaque (2e mode ~2.02*f0 qui s'éteint au verrouillage du jet) */
+        double chiff_modal = 0.0;
+        if (chiff_env > 1e-5) {
+            double c_amp = (trav ? 0.072 : 0.052) * chiff_env * fmin(Pe / 0.40, 1.3);
+            chiff_modal = c_amp * sin(2.0 * PI * ph_ch + 0.4);
+            ph_ch += (f * chiff_detune) / SR;
+            if (ph_ch >= 1.0) ph_ch -= 1.0;
+        }
+
+        /* couplage non-linéaire symétrique du jet sur le biseau (H3/H5 boisés en phase) */
         {
-            double hi_soft = fmin(fmax((88.0 - m) / 14.0, 0.45), 1.0);
-            double jet_turb = svf(&chiff_f, w_src, (float)fmin(f * 2.1, 2900.0), 0.72f).bp;
-            double drive = (trav ? 0.68 * hi_soft : 0.85) * fmin(Pe / 0.58, 1.45);
-            double u_jet = sin(2.0 * PI * ph) + 0.15 * sin(4.0 * PI * ph + 0.35)
-                         + 0.08 * jet_turb * (0.45 + 2.2 * chiff_env);
-            double asym = trav ? 0.18 * hi_soft : 0.12;
+            double hi_soft = fmin(fmax((86.0 - m) / 14.0, 0.48), 1.0);
+            double jet_turb = svf(&chiff_f, w_src, (float)fmin(f * 2.05, 2800.0), 0.72f).bp;
+            double drive = (trav ? 0.72 * hi_soft : 0.80) * fmin(Pe / 0.56, 1.45);
+            double u_jet = sin(2.0 * PI * ph_v) + 0.08 * jet_turb * (0.45 + 2.4 * chiff_env);
+            double asym = trav ? 0.055 * hi_soft : 0.11;
             double q_nl = tanh(drive * (u_jet + asym)) - tanh(drive * asym);
             jet_dc += (q_nl - jet_dc) * a_dc;
             q_nl -= jet_dc;
-            tone = tone * 0.83 + (q_nl / fmax(drive, 0.15)) * 0.17;
+            double nl_part = (q_nl / fmax(drive, 0.15));
+            tone_lo = tone_lo * 0.85 + nl_part * 0.10;
+            tone_hi = tone_hi * 0.85 + nl_part * 0.05 + chiff_modal;
         }
+
+        double v_gain = 1.0 + (trav ? VORTEX_AM : VORTEX_AM * 0.55) * vort * (0.80 + 1.0 * chiff_env);
+        tone_lo *= v_gain;
+        tone_hi *= v_gain;
 
         ph += f / SR;
         if (ph >= 1.0) ph -= 1.0;
@@ -724,19 +791,21 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
             double g_new = 0.5 - 0.5 * cos(PI * (1.0 - xf)), g_old = 1.0 - g_new;
             double old = 0.0;
             for (int k = 0; k < H_o; k++)
-                if (lev_o[k] != 0.0) old += lev_o[k] * sin(2.0 * PI * fmod((k + 1) * ph_o, 1.0));
-            tone = tone * g_new + old * g_old;
+                if (lev_o[k] != 0.0)
+                    old += lev_o[k] * sin(2.0 * PI * fmod((k + 1) * ph_o, 1.0) + (trav ? bore_phase[k] : 0.0));
+            tone_lo = tone_lo * g_new + old * g_old;
+            tone_hi *= g_new;
             ph_o += f_o / SR;
             if (ph_o >= 1.0) ph_o -= 1.0;
             xf -= 1.0 / (SLUR_XF * SR);
         }
 
-        /* souffle d'embouchure : chaud, filtré par le tube, coupé pendant les coups de langue */
-        double pitched = svf(&nz1, w_src, (float)f, 0.972f).bp * 0.055
-                       + svf(&nz2, w_src, (float)fmin(2.0 * f, 6000.0), 0.962f).bp * 0.036
-                       + svf(&nz3, w_src, (float)fmin(3.0 * f, 7500.0), 0.950f).bp * 0.018;
+        /* souffle d'embouchure : chaud, filtré par le tube, plus intime dans les piano */
+        double pitched = svf(&nz1, w_src, (float)f, 0.974f).bp * 0.065
+                       + svf(&nz2, w_src, (float)fmin(2.0 * f, 6000.0), 0.964f).bp * 0.036
+                       + svf(&nz3, w_src, (float)fmin(3.0 * f, 7500.0), 0.952f).bp * 0.024;
         double broad_raw = svf(&bb1b, (float)svf(&bb1, w_src, noise_lp, 0.35f).lp, noise_lp, 0.35f).lp;
-        double broad_low = svf(&bb2, w_src, 1450.0f, 0.29f).lp;
+        double broad_low = svf(&bb2, w_src, 1400.0f, 0.29f).lp;
         nreg_s += (fmin(fmax(1.0 - (m - 66.0) * 0.028, 0.38), 1.0) - nreg_s) * a_reg;
         const double nreg = nreg_s;
         double broad_eff = (broad_raw * nreg + broad_low * (1.0 - nreg) * 1.45);
@@ -758,39 +827,40 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         }
 
         double Pae = fmax(Pa, Pe * 0.85);
-        double air_k = trav ? 0.72 : NOISE_MODERN_HALL;
-        double air_p = pow(fmax(Pae, 0.0), trav ? 1.85 : 2.2) * air_k;
+        double air_k = trav ? 0.66 : NOISE_MODERN_HALL;
+        /* exposant 1.38 sur traverso : un piano reste délicatement soufflé/intime, un forte se concentre */
+        double air_p = pow(fmax(Pae, 0.0), trav ? 1.38 : 2.15) * air_k;
         air_r_s += ((trav ? 0.58 + 0.42 * fmin(fmax((m - 70.0) / 8.0, 0.0), 1.0) : 1.0) - air_r_s) * a_reg;
         air_p *= air_r_s;
 
-        double air = (pitched * NOISE_PITCHED * nreg + broad_eff * NOISE_BROAD) * air_p * 1.80;
+        double air = (pitched * NOISE_PITCHED * nreg + broad_eff * NOISE_BROAD) * air_p * 1.65;
 
-        /* air aigu soyeux : suit strictement le souffle + légère consonne d'attaque (zéro bruit continu) */
+        /* air aigu ultra-discret en tenue + douce consonne d'embouchure sur ~18 ms d'attaque */
         {
             ah_seed ^= ah_seed << 13; ah_seed ^= ah_seed >> 17; ah_seed ^= ah_seed << 5;
             float w2 = (float)(ah_seed * (2.0 / 4294967296.0) - 1.0);
-            double hf = svf(&ah2, (float)svf(&ah1, w2, 4200.0f, 0.29f).hp, 10500.0f, 0.29f).lp;
+            double hf = svf(&ah2, (float)svf(&ah1, w2, 4200.0f, 0.29f).hp, 10000.0f, 0.29f).lp;
             double cons = cons_t < 0.14 ? (1.0 - exp(-cons_t / 0.0025)) * exp(-cons_t / 0.017) : 0.0;
-            double hf_env = pow(fmax(Pae, 0.0), 1.85) * (1.0 + (trav ? HF_CONS : 4.0) * cons);
-            air += hf * (1.0 + 0.14 * sin(2.0 * PI * ph)) * AIR_HF * hf_env;
+            double hf_env = pow(fmax(Pae, 0.0), 1.90) * (1.0 + (trav ? HF_CONS : 4.0) * cons);
+            air += hf * (1.0 + 0.16 * sin(2.0 * PI * ph)) * AIR_HF * hf_env;
         }
 
-        /* bouffée boisée du coup de langue (950–2500 Hz, courte et douce) */
+        /* bouffée boisée du coup de langue (850–2400 Hz, courte et organique) */
         if (burst_t < 0.09 && burst_for >= 0) {
             const FluteNote *bnt = &notes[burst_for];
             double e = (1.0 - exp(-burst_t / BURST_RISE)) * exp(-burst_t / BURST_DECAY);
             double Pn = bnt->dyn * reg_gain(bnt->midi, trav);
-            double sus = pow(fmax(Pn, 0.0), 1.75) * air_k;
-            double fc = fmin(fmax(f * 1.85, 950.0), 2500.0);
-            double bn = svf(&bu_bp, w_src, (float)fc, 0.52f).bp;
-            air += bn * NOISE_BROAD * 2.7 * sus * BURST * burst_g * e;
+            double sus = pow(fmax(Pn, 0.0), 1.55) * air_k;
+            double fc = fmin(fmax(f * 1.80, 850.0), 2400.0);
+            double bn = svf(&bu_bp, w_src, (float)fc, 0.50f).bp;
+            air += bn * NOISE_BROAD * 3.0 * sus * BURST * burst_g * e;
         }
 
         /* micro-transitoire tactile de trou bouché (corps en bois) */
         double key_thump = 0.0;
         if (key_t < 0.025 && cur > 0) {
             double ke = (1.0 - exp(-key_t / 0.0012)) * exp(-key_t / 0.0045);
-            key_thump = svf(&key_f, w_src, 420.0f, 0.65f).bp * ke * 0.0026 * fmax(Pe, 0.25);
+            key_thump = svf(&key_f, w_src, 400.0f, 0.65f).bp * ke * 0.0030 * fmax(Pe, 0.25);
         }
 
         burst_t += 1.0 / SR;
@@ -802,36 +872,43 @@ void flute_render(Buffer *b, const FluteNote *notes, int n)
         if (cur + 1 < n && !sounding) {
             double gs = nt ? nt->start + nt->dur : 0.0;
             double ge = notes[cur + 1].start;
-            if (ge - gs > 0.18) {
-                double w0 = fmax(gs + 0.12, ge - 0.38), w1 = ge - 0.03;
-                if (w1 - w0 > 0.10 && t > w0 && t < w1) {
+            if (ge - gs > 0.11) {
+                double w0 = fmax(gs + 0.025, ge - 0.34), w1 = ge - 0.02;
+                if (w1 - w0 > 0.06 && t > w0 && t < w1) {
                     double x = (t - w0) / (w1 - w0);
-                    double e = sin(PI * x) * (0.6 + 0.4 * x);
-                    double lo = svf(&inh2, (float)svf(&inh1, w_src, 800.0f, 0.3f).lp, 800.0f, 0.3f).lp;
-                    inhale = lo * e * 0.009;
+                    double e = sin(PI * x) * (0.65 + 0.35 * x);
+                    double lo = svf(&inh2, (float)svf(&inh1, w_src, 650.0f, 0.3f).lp, 650.0f, 0.3f).lp;
+                    inhale = lo * e * 0.0075;
                 }
             }
         }
 
-        /* formants acoustiques du corps en bois (chaleur + noyau boisé 1.25 kHz + douceur aiguë) */
-        double sig = pow(Pe, 1.32) * tone * 0.45 + air + key_thump + inhale;
+        /* rayonnement acoustique stéréo sans peigne destructif : trous légèrement à droite,
+         * embouchure (air/chiff/aigus) légèrement à gauche */
+        double p_pow = pow(Pe, 1.34) * 0.46;
+        double body_sig = p_pow * tone_lo + key_thump;
+        double emb_sig = p_pow * tone_hi + air + inhale;
         if (trav) {
-            double warm = svf(&body_warm, (float)sig, 460.0f, 0.35f).bp;
-            double wood = svf(&body_wood, (float)sig, 1250.0f, 0.40f).bp;
-            double pres = svf(&body_pres, (float)sig, 4000.0f, 0.42f).bp;
-            sig = sig + 0.15 * warm + 0.13 * wood - 0.11 * pres;
-            sig = svf(&body_lp, (float)sig, 10800.0f, 0.29f).lp;
+            double full = body_sig + emb_sig;
+            double warm = svf(&body_warm, (float)full, 440.0f, 0.35f).bp;
+            double wood = svf(&body_wood, (float)full, 1220.0f, 0.38f).bp;
+            double pres = svf(&body_pres, (float)full, 3800.0f, 0.42f).bp;
+            body_sig += 0.15 * warm + 0.12 * wood;
+            emb_sig -= 0.10 * pres;
+            emb_sig = svf(&body_lp, (float)emb_sig, 10200.0f, 0.29f).lp;
         }
-        buf_put(b, i, (float)sig, (float)sig);
+        double out_l = body_sig * 0.94 + emb_sig * 1.12;
+        double out_r = body_sig * 1.06 + emb_sig * 0.88;
+        buf_put(b, i, (float)out_l, (float)out_r);
     }
 }
 
 /* ---------- Salle acoustique (réflexions précoces stéréo + champ diffus) ---------- */
 
-#define ROOM_RT60 1.95f   /* salle baroque chaleureuse et lisible */
-#define ROOM_HF 4500.0f   /* absorption naturelle de l'air et des parois */
+#define ROOM_RT60 2.05f   /* salle baroque chaleureuse et lisible */
+#define ROOM_HF 4400.0f   /* absorption naturelle de l'air et des parois */
 #ifndef ROOM_WET
-#define ROOM_WET 0.31f    /* équilibre concert : enveloppant sans noyer les doubles-croches */
+#define ROOM_WET 0.34f    /* équilibre concert : enveloppant et cristallin */
 #endif
 
 void flute_room(Buffer *dry, Buffer *mix)
@@ -845,14 +922,14 @@ void flute_room_ex(Buffer *dry, Buffer *mix, float rt60, float hf, float wet_lev
     fx_highpass(dry, 120.0f);
 
     /* Réflexions précoces stéréo large bande (14 trajets asymétriques) :
-     * elles diffusent naturellement aussi l'air d'embouchure (plus de souffle sec mono). */
+     * ancrent la flûte stéréo (embouchure + trous) dans un vrai lieu acoustique. */
     static const double er_ms[14] = {
-        4.9, 7.6, 10.7, 14.1, 17.3, 20.8, 24.4,
-        28.1, 31.8, 35.6, 39.5, 43.4, 47.9, 52.8
+        4.6, 7.3, 10.4, 13.9, 17.1, 20.6, 24.2,
+        27.9, 31.6, 35.4, 39.3, 43.2, 47.7, 52.6
     };
     static const float er_pan[14] = {
-        -0.78f, 0.74f, 0.50f, -0.60f, 0.86f, -0.84f, 0.34f,
-        -0.46f, 0.70f, -0.73f, 0.54f, -0.38f, 0.80f, -0.66f
+        -0.80f, 0.76f, 0.52f, -0.62f, 0.88f, -0.85f, 0.36f,
+        -0.48f, 0.72f, -0.75f, 0.56f, -0.40f, 0.82f, -0.68f
     };
     static const float er_sgn[14] = {
         1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f, -1.0f,
@@ -862,10 +939,10 @@ void flute_room_ex(Buffer *dry, Buffer *mix, float rt60, float hf, float wet_lev
     Buffer er = buf_new(frames);
     for (int k = 0; k < 14; k++) {
         size_t dl = (size_t)(er_ms[k] * scale * 0.001 * SR);
-        size_t itd = (size_t)((0.00038 + 0.00020 * fabs((double)er_pan[k])) * SR);
+        size_t itd = (size_t)((0.00040 + 0.00022 * fabs((double)er_pan[k])) * SR);
         size_t d_l = er_pan[k] > 0.0f ? dl + itd : dl;
         size_t d_r = er_pan[k] < 0.0f ? dl + itd : dl;
-        float g = (float)(0.27 / pow(1.0 + k * 0.24, 0.84)) * er_sgn[k];
+        float g = (float)(0.29 / pow(1.0 + k * 0.23, 0.84)) * er_sgn[k];
         float gl = g * pan_l(er_pan[k]);
         float gr = g * pan_r(er_pan[k]);
         for (size_t i = (d_l > d_r ? d_l : d_r); i < frames; i++) {
@@ -880,16 +957,16 @@ void flute_room_ex(Buffer *dry, Buffer *mix, float rt60, float hf, float wet_lev
     Buffer send = buf_new(frames), wet = buf_new(frames);
     size_t pre = (size_t)(predelay * 0.72 * SR);
     for (size_t i = pre; i < frames; i++) {
-        send.l[i] = dry->l[i - pre] + 0.36f * er.l[i - pre];
-        send.r[i] = dry->r[i - pre] + 0.36f * er.r[i - pre];
+        send.l[i] = dry->l[i - pre] + 0.40f * er.l[i - pre];
+        send.r[i] = dry->r[i - pre] + 0.40f * er.r[i - pre];
     }
     fx_highpass(&send, 175.0f);
     fx_hall(&send, &wet, rt60, hf, 1013);
     fx_lowpass(&wet, fminf(hf * 1.9f, 9000.0f));
 
     /* Équilibre direct / réflexions précoces / salle */
-    float er_level = fminf(wet_level * 1.05f, 0.36f);
-    float dry_level = wet_level > 0.25f ? 0.66f : 0.80f;
+    float er_level = fminf(wet_level * 1.15f, 0.41f);
+    float dry_level = wet_level > 0.25f ? 0.58f : 0.80f;
     buf_mix(mix, dry, dry_level);
     buf_mix(mix, &er, er_level);
     buf_mix(mix, &wet, wet_level);

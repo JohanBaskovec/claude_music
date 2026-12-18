@@ -143,6 +143,14 @@ typedef struct {
     float bar_beats;   /* noires par mesure (0 ou 4 = 4/4, 3 = 3/4, 2 = 2/4) */
     float scoop;       /* attaque « par en dessous » (jazz) : la note part n demi-tons plus bas */
     float fall;        /* chute en fin de note (jazz) : n demi-tons, le son s'éteint en tombant */
+    /* Identité physique & expressive propre à chaque note (0 = neutre / auto) */
+    float shape;       /* enveloppe : -1 = soupir/diminuendo, 0 = cloche, +1 = crescendo/élan */
+    float color;       /* embouchure : -1 = rentrée/sombre/voilée, +1 = ouverte/claire */
+    float air;         /* souffle relatif : -0.5 = pur/centré, +0.5 = intime/soufflé */
+    float tongue;      /* coup de langue baroque : -1 = « ru » doux, 0 = « du », +1 = « tu » net */
+    float cents;       /* inflexion expressive de justesse en cents (sensibles, appoggiatures) */
+    float vib_rate;    /* vitesse propre du vibrato en Hz (0 = défaut) */
+    float vib_delay;   /* délai d'entrée du vibrato en s (0 = défaut) */
 } FluteNote;
 
 /* Timbre : flûte moderne (Iowa) ou traverso baroque (mesuré sur un enregistrement de BWV 1013,

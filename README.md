@@ -70,7 +70,13 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
 - `bwv1013_allemande`, `bwv1013_corrente`, `bwv1013_sarabande`, `bwv1013_bourree` — la Partita
   en la mineur BWV 1013 de Bach complète jouée au traverso modélisé, à partir des partitions texte
   `scores/bwv1013_*.txt` (Mutopia, domaine public) : Allemande (4/4, 4:06), Corrente (3/4, 3:03),
-  Sarabande (3/4, 3:39) et Bourrée Anglaise (2/4, 2:13).
+  Sarabande (3/4, 3:39) et Bourrée Anglaise (2/4, 2:13). Chaque note reçoit son propre geste
+  (coup de langue baroque inégal *tu/du/ru*, enveloppe, embouchure, souffle, justesse expressive
+  et vibrato) et des micro-variations physiques uniques.
+- `sarabande_concert` — version « concert » de la Sarabande BWV 1013 (`songs/sarabande_concert.c`,
+  3:55) : chaque note est sculptée à la main en C avec rubato mesure par mesure, respirations aux
+  césures harmoniques et agréments baroques sur la reprise A' (appoggiatures, coulé, trilles,
+  inégalité).
 
 ## Calibration de la flûte sur de vrais enregistrements
 

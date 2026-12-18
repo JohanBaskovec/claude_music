@@ -67,9 +67,10 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
   2 et 4, grosse caisse effleurée sur chaque temps, comping de caisse claire en solo, roulements
   en triolets en fin de chorus, crash au début de chaque chorus, et elle souligne les accents du
   thème. Aucun échantillon : tout est synthétisé, puis mixé environ 6 dB sous la flûte.
-- `bwv1013_allemande` — l'Allemande de la Partita BWV 1013 de Bach jouée par le même modèle,
-  à partir de la partition texte `scores/bwv1013_allemande.txt` (Mutopia, domaine public), pour
-  la comparer à un vrai flûtiste.
+- `bwv1013_allemande`, `bwv1013_corrente`, `bwv1013_sarabande`, `bwv1013_bourree` — la Partita
+  en la mineur BWV 1013 de Bach complète jouée au traverso modélisé, à partir des partitions texte
+  `scores/bwv1013_*.txt` (Mutopia, domaine public) : Allemande (4/4, 4:06), Corrente (3/4, 3:03),
+  Sarabande (3/4, 3:39) et Bourrée Anglaise (2/4, 2:13).
 
 ## Calibration de la flûte sur de vrais enregistrements
 

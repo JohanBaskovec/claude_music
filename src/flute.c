@@ -49,6 +49,7 @@ void score_init(ScoreState *st, double bpm, double start_sec)
     st->sec = start_sec;
     st->dur = 0.25;
     st->stretch = 1.0;
+    st->bar_beats = 4.0;
     st->dyn = 0.6f;
     st->vib = 1.0f;
     st->bar = 1;
@@ -63,20 +64,34 @@ static int is_on(double pos, double grid)
 int flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *out, int n, int max)
 {
     static const int semis[7] = { 9, 11, 0, 2, 4, 5, 7 }; /* a b c d e f g */
+    if (st->bar_beats <= 0.0) st->bar_beats = 4.0;
     char *copy = strdup(score);
     for (char *tok = strtok(copy, " \t\n"); tok; tok = strtok(NULL, " \t\n")) {
         if (tok[0] == '@') { st->dyn = (float)atof(tok + 1); continue; }
         if (tok[0] == '*') { st->stretch = atof(tok + 1); continue; }
         if (tok[0] == '~' && tok[1] == 'v') { st->vib = (float)atof(tok + 2); continue; }
+        if (tok[0] == '=') {
+            int num = 4, den = 4;
+            if (sscanf(tok + 1, "%d/%d", &num, &den) == 2 && num > 0 && den > 0)
+                st->bar_beats = 4.0 * (double)num / (double)den;
+            continue;
+        }
         if (tok[0] == '|') {
-            if (!is_on(st->pos, 4.0))
-                fprintf(stderr, "partition : mesure %d incomplète (position %.3f noires)\n", st->bar, st->pos);
+            double bb = st->bar_beats;
+            if (!is_on(st->pos, bb)) {
+                if (st->bar == 1 && st->pos > 0.0 && st->pos < bb) {
+                    /* anacrouse (mesure incomplète au départ) : on recale la grille sur la barre */
+                    st->pos = bb;
+                } else {
+                    fprintf(stderr, "partition : mesure %d incomplète (position %.3f noires)\n", st->bar, st->pos);
+                }
+            }
             st->bar++;
             continue;
         }
 
         const char *c = tok;
-        int slur_start = 0, breath = 0, slur_end = 0, trill = 0, fermata = 0;
+        int slur_start = 0, breath = 0, slur_end = 0, trill = 0, fermata = 0, tie_next = 0;
         while (*c == '(' || *c == '!') {
             if (*c == '(') slur_start = 1;
             if (*c == '!') breath = 1;
@@ -106,6 +121,7 @@ int flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *o
             if (*c == '~') trill = 2;
             else if (*c == '%') trill = 1;
             else if (*c == '^') fermata = 1;
+            else if (*c == '+') tie_next = 1;
             else if (*c == ')') slur_end = 1;
         }
 
@@ -113,22 +129,32 @@ int flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *o
         if (fermata) nominal *= 1.8;
         if (breath) st->sec += 0.24;
 
-        if (!rest && n < max) {
+        if (!rest && st->tied && n > 0 && fabs(out[n - 1].midi - midi) < 0.01 && !breath) {
+            /* liaison de tenue (+) : prolonge la note précédente sans réattaque */
+            out[n - 1].dur += nominal;
+            out[n - 1].qdur += (float)st->dur;
+            if (slur_start) st->in_slur = 1;
+            if (slur_end) st->in_slur = 0;
+            st->tied = tie_next;
+        } else if (!rest && n < max) {
             FluteNote *fn = &out[n++];
             fn->start = st->sec;
             fn->dur = nominal;
             fn->midi = midi;
             fn->dyn = st->dyn * dyn_scale * powf(10.0f, (rnd() + rnd() + rnd()) * 0.45f / 27.0f);
-            fn->bpos = (float)fmod(st->pos, 4.0);
+            fn->bpos = (float)fmod(st->pos, st->bar_beats);
             fn->qdur = (float)st->dur;
+            fn->bar_beats = (float)st->bar_beats;
             fn->slur = st->in_slur && !breath;
             fn->trill = trill;
             fn->vib = st->vib;
             fn->scoop = fn->fall = 0.0f;
             if (slur_start) st->in_slur = 1;
             if (slur_end) st->in_slur = 0;
+            st->tied = tie_next;
         } else {
             st->in_slur = 0;
+            st->tied = 0;
         }
         st->sec += nominal;
         st->pos += st->dur;
@@ -146,19 +172,31 @@ static double gauss(void) { return (rnd() + rnd() + rnd()) * 0.57735027; }
 
 static double rubato_factor(const FluteNote *a, const FluteNote *next)
 {
+    double bb = a->bar_beats > 0.0f ? (double)a->bar_beats : 4.0;
     double leap = next ? fabs(next->midi - a->midi) : 0.0;
     double far = fmin(fmax((leap - 2.0) / 6.0, 0.0), 1.0);
     double pos16 = a->bpos * 4.0;
     int idx = (int)lround(pos16);
     int on_grid = fabs(pos16 - idx) < 1e-3;
-    idx &= 15;
+    int on_bar = fabs(fmod(a->bpos, bb)) < 1e-3;
+    int on_beat = fabs(a->bpos - round(a->bpos)) < 1e-3;
     double f;
-    if (a->qdur <= 0.26f && on_grid) {
+    if (fabs(bb - 4.0) < 0.1 && a->qdur <= 0.26f && on_grid) {
+        idx &= 15;
         if (idx == 0) f = 1.0 + 0.52 * (0.25 + 0.75 * far);
         else if (idx == 8) f = 1.0 + 0.30 * (0.55 + 0.45 * far);
         else f = rubato16[idx] * (leap >= 10.0 ? 1.07 : 1.0);
+    } else if (fabs(bb - 3.0) < 0.1) {
+        /* 3/4 : Corrente (vif, appui léger sur le 1er temps) ou Sarabande (appui noble sur 1 et 2) */
+        int beat2 = fabs(a->bpos - 1.0) < 1e-3;
+        if (a->qdur <= 0.26f)
+            f = on_bar ? 1.0 + 0.16 * (0.3 + 0.7 * far) : (on_beat ? 1.03 : 0.98);
+        else
+            f = on_bar ? 1.07 : (beat2 ? 1.09 : (on_beat ? 1.01 : 0.98));
+    } else if (fabs(bb - 2.0) < 0.1) {
+        /* 2/4 : Bourrée vive et dansante */
+        f = on_bar ? 1.06 + 0.06 * far : (on_beat ? 1.03 : 0.98);
     } else {
-        int on_bar = fabs(fmod(a->bpos, 4.0)) < 1e-3, on_beat = fabs(a->bpos - round(a->bpos)) < 1e-3;
         f = on_bar ? 1.08 : on_beat ? 1.03 : 1.0;
     }
     return f * (1.0 + 0.028 * gauss());
@@ -177,14 +215,14 @@ void flute_articulate(FluteNote *notes, int n)
         mean = cnt ? mean / cnt : 1.0;
         double shift = 0.0, last_breath = notes[0].start;
         for (int i = 0; i < n; i++) {
+            double bb = notes[i].bar_beats > 0.0f ? (double)notes[i].bar_beats : 4.0;
             double fi = notes[i].qdur > 0.0f ? f[i] / mean : 1.0;
             double gap = i + 1 < n ? notes[i + 1].start - notes[i].start : notes[i].dur;
-            /* détection d'une respiration déjà présente dans la partition */
             if (i > 0 && notes[i].start - (notes[i - 1].start + notes[i - 1].dur) > 0.14)
                 last_breath = notes[i].start;
-            /* micro-respiration musicale sur début de mesure toutes les ~4–5 s si aucune pause */
-            if (notes[i].qdur > 0.0f && i > 8 && !notes[i].slur) {
-                int on_bar = fabs(fmod(notes[i].bpos, 4.0)) < 1e-3;
+            /* micro-respiration musicale sur début de mesure toutes les ~5 s si aucune pause */
+            if (notes[i].qdur > 0.0f && i > 6 && !notes[i].slur) {
+                int on_bar = fabs(fmod(notes[i].bpos, bb)) < 1e-3;
                 double since = (notes[i].start + shift) - last_breath;
                 if (on_bar && since > 5.2 && i + 4 < n) {
                     shift += 0.14;
@@ -198,7 +236,7 @@ void flute_articulate(FluteNote *notes, int n)
         free(f);
     }
 
-    /* détection d'échos baroques (mesure répétée à l'identique, ex. mes. 2-3 de BWV 1013) */
+    /* détection d'échos baroques (motif répété à l'identique sur la mesure suivante) */
     double *echo_g = malloc(sizeof(double) * (size_t)(n > 0 ? n : 1));
     for (int i = 0; i < n; i++) echo_g[i] = 1.0;
     for (int i = 16; i + 8 <= n; i++) {
@@ -214,16 +252,34 @@ void flute_articulate(FluteNote *notes, int n)
 
     for (int i = 0; i < n; i++) {
         FluteNote *a = &notes[i];
-        /* phrasé baroque cantabile : vraie dynamique de phrase (~10–14 dB d'amplitude musicale),
-         * appui expressif sur temps forts / sommets, allègement des notes faibles et liaisons */
+        /* phrasé baroque cantabile adapté au chiffrage (4/4, 3/4, 2/4) */
         if (a->qdur > 0.0f) {
+            double bb = a->bar_beats > 0.0f ? (double)a->bar_beats : 4.0;
             double shape = echo_g[i];
-            int idx = ((int)lround(a->bpos * 4.0)) & 15;
-            if (idx == 0) shape *= 1.15;
-            else if (idx == 8) shape *= 1.10;
-            else if ((idx & 3) == 0) shape *= 1.04;
-            else if (idx & 1) shape *= 0.85;
-            else shape *= 0.94;
+            int idx = (int)lround(a->bpos * 4.0);
+            int on_bar = fabs(fmod(a->bpos, bb)) < 1e-3;
+            if (fabs(bb - 4.0) < 0.1) {
+                idx &= 15;
+                if (idx == 0) shape *= 1.15;
+                else if (idx == 8) shape *= 1.10;
+                else if ((idx & 3) == 0) shape *= 1.04;
+                else if (idx & 1) shape *= 0.85;
+                else shape *= 0.94;
+            } else if (fabs(bb - 3.0) < 0.1) {
+                int beat2 = fabs(a->bpos - 1.0) < 1e-3;
+                int beat3 = fabs(a->bpos - 2.0) < 1e-3;
+                if (on_bar) shape *= 1.14;
+                else if (beat2) shape *= (a->qdur >= 0.49f ? 1.12 : 1.02); /* appui de Sarabande sur le 2e temps */
+                else if (beat3) shape *= 0.97;
+                else if (idx & 1) shape *= 0.87;
+                else shape *= 0.94;
+            } else {
+                int beat2 = fabs(a->bpos - 1.0) < 1e-3;
+                if (on_bar) shape *= 1.15;
+                else if (beat2) shape *= 1.06;
+                else if (idx & 1) shape *= 0.86;
+                else shape *= 0.94;
+            }
 
             if (a->slur) shape *= 0.80;
             else if (i + 1 < n && notes[i + 1].slur) shape *= 1.10;
@@ -237,9 +293,7 @@ void flute_articulate(FluteNote *notes, int n)
             }
             if (i > 0 && i + 1 < n && a->midi > notes[i - 1].midi && a->midi > notes[i + 1].midi)
                 shape *= 1.08;
-            /* première note d'anacrouse un peu plus intime */
-            if (i == 0 && idx != 0) shape *= 0.82;
-            /* grand arc de phrase baroque (4 mesures + respiration de 2 mesures) */
+            if (i == 0 && !on_bar) shape *= 0.82;
             double arch = 0.94 + 0.18 * sin(2.0 * PI * (double)i / 52.0)
                                + 0.09 * sin(2.0 * PI * (double)i / 23.0 + 0.8);
             shape *= arch;

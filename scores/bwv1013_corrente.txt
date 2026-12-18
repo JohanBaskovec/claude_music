@@ -1,0 +1,128 @@
+# J.S. Bach, Partita pour flûte seule BWV 1013, Corrente (la mineur, 3/4).
+# Partition : Mutopia Project (domaine public, #1528), reprise A + reprise B.
+=3/4
+@0.62 ~v0.4 e5:8 |
+(a4:16 b4 c5 d5 e5:8 f#5:16 g#5) a5:8 b5 |
+c6 a4 g4:4 b5 |
+f4:8 a5:16 g#5 a5:8 e4 d4 b5 |
+g#5:4.% b5:16 a5 g#5 f#5 e5 d5 |
+c5 d5 e5 c5 a4:8 c6:16 b5 a5 g5 f5 e5 |
+d5 e5 f5 d5 b4:8 d6:16 c6 b5 a5 g5 f5 |
+e5 f5 g5 e5 c5 d5 e5 c5 f5 g5 a5 f5 |
+d5 e5 f5 d5 b4 c5 d5 b4 e5 f5 g5 e5 |
+c5 d5 e5 c5 a4 b4 c5 a4 d5 e5 f5 d5 |
+b4:4.% g4:16 a4 b4 c5 d5 e5 |
+f5:8 g#4:16 a4 b4:8 d5 e5:16 d5 c5 b4 |
+c5 b4 a4 e5 c5 b4 a4 e5 a5 g#5 a5 c5 |
+eb4 c5 a5 a5 eb4 c5 a5 a5 b4 a5 g5 f#5 |
+g5 f#5 e5 b5 g5 f#5 e5 b5 c6 b5 c6 e5 |
+f#4 d5 c6 c6 g#4 d5 b5 d5 g#4 d5 c5 b4 |
+(a4 b4 c5 e5) (a4 b4 c5 e5) a5 b5 c6 a5 |
+eb6:4. a4:16 c5 b4 a4 g4 f#4 |
+g4 b4 e5 b5 a5 g5 f#5 e5 g5 f#5 e5 eb5 |
+e5:8 bb4:16 b4 c#5:8 e5 f#5:16 e5 eb5 c#5 |
+eb5:8 f#5:16 g5 a5:8 f#5 e5:16 eb5 c#5 b4 |
+a4 f#4 g4 b4 e5 g5 b5 e5 b4:8 eb5 |
+e5:16 b4 c5 a4 g4 e5 f#4 eb5 e4:8 @0.54 !e5 |
+(a4:16 b4 c5 d5 e5:8 f#5:16 g#5) a5:8 b5 |
+c6 a4 g4:4 b5 |
+f4:8 a5:16 g#5 a5:8 e4 d4 b5 |
+g#5:4.% b5:16 a5 g#5 f#5 e5 d5 |
+c5 d5 e5 c5 a4:8 c6:16 b5 a5 g5 f5 e5 |
+d5 e5 f5 d5 b4:8 d6:16 c6 b5 a5 g5 f5 |
+e5 f5 g5 e5 c5 d5 e5 c5 f5 g5 a5 f5 |
+d5 e5 f5 d5 b4 c5 d5 b4 e5 f5 g5 e5 |
+c5 d5 e5 c5 a4 b4 c5 a4 d5 e5 f5 d5 |
+b4:4.% g4:16 a4 b4 c5 d5 e5 |
+f5:8 g#4:16 a4 b4:8 d5 e5:16 d5 c5 b4 |
+c5 b4 a4 e5 c5 b4 a4 e5 a5 g#5 a5 c5 |
+eb4 c5 a5 a5 eb4 c5 a5 a5 b4 a5 g5 f#5 |
+g5 f#5 e5 b5 g5 f#5 e5 b5 c6 b5 c6 e5 |
+f#4 d5 c6 c6 g#4 d5 b5 d5 g#4 d5 c5 b4 |
+(a4 b4 c5 e5) (a4 b4 c5 e5) a5 b5 c6 a5 |
+eb6:4. a4:16 c5 b4 a4 g4 f#4 |
+g4 b4 e5 b5 a5 g5 f#5 e5 g5 f#5 e5 eb5 |
+e5:8 bb4:16 b4 c#5:8 e5 f#5:16 e5 eb5 c#5 |
+eb5:8 f#5:16 g5 a5:8 f#5 e5:16 eb5 c#5 b4 |
+a4 f#4 g4 b4 e5 g5 b5 e5 b4:8 eb5 |
+e5:16 b4 c5 a4 g4 e5 f#4 eb5 e4:8 @0.64 !b4 |
+e4:16 f#4 g#4 a4 b4 c5 d5 e5 f5:8 e5:16 d5 |
+c5:8 a4 c6:4 g4 |
+f#4:8 c6:16 b5 c6:8 e4 d4 c6 |
+b5:16 c6 d6 b5 g5:4+ g5:16 f5 e5 d5 |
+c5 b4 a4 c5 f5 g5 a5 f5 d5 e5 f5 d5 |
+c5 b4 a4 g4 e5 f5 g5 e5 c5 d5 e5 c5 |
+a4 g4 f4 a4 d5 e5 f5 g5 a5 b5 c6 a5 |
+f5 e5 f5 d5 b4 a4 b4 g4 f4 e4 f4 d4 |
+e4 c5 g5 g5 e4 c5 g5 c5 a5 c5 bb5 c5 |
+f4 c5 a5 f5 e5 d5 c5 bb4 a4 g4 f4 e4 |
+f#4 d5 a5 a5 f#4 d5 a5 d5 b5 d5 c6 d5 |
+g4 d5 b5 g5 f5 e5 d5 c5 b4 a4 g4 f4 |
+e4 f4 g4 c5 e5 c5 b4 c5 g4 b4 c5 e5 |
+f4 g4 a4 c5 e5 c5 b4 c5 a4 b4 c5 e5 |
+g4 a4 b4 c5 e5 c5 b4 c5 b4 c5 d5 e5 |
+a4 b4 c5 e5 f5 a5 f5 e5 d5 f5 d5 c5 |
+b4 c5 d5 f5 g5 d6 b5 a5 g5 b5 g5 f5 |
+e5 g5 e5 d5 c5 e5 c5 b4 a4 c5 a4 g4 |
+f4 e5 a5 d5 e5 b4 c5 f#4 g4 c5 g4 b4 |
+eb4 c5 a5:8+ a5:16 c6 b5 a5 g5 f#5 e5 eb5 |
+b5 a5 c6 b5 a5 g5 f#5 e5 b4:8 eb5 |
+e5:4+ e5:16 f#5 g5 a5 bb5 a5 bb5 g5 |
+c#5 d5 e5 f5 g5 f5 g5 e5 a4 c#5 e5 g5 |
+f5:8 d4:16 e4 f4 a4 d5 e5 f5 e5 f5 d5 |
+g#4 a4 b4 c5 d5 c5 d5 b4 e4 g#4 b4 d5 |
+c5 b4 a4 b4 c5 e5 a5 b5 c6 b5 c6 a5 |
+eb5 e5 f#5 g5 a5 g5 a5 f#5 b4 eb5 f#5 a5 |
+g#5 a5 b5 g#5 e5 g#5 d5 g#5 c5 g#5 b4 g#5 |
+c5 e5 a5 e5 c5 e5 b4 e5 c5 e5 a4 e5 |
+g#4 e5 b5 e5 g#4 e5 f#4 e5 g#4 e5 e4 e5 |
+a4 e5 c6 e5 f5 d5 a5 d5 c6 d5 a5 d5 |
+b5 d5 g4 d5 e5 c5 g5 c5 bb5 c5 g5 c5 |
+a5 c5 f4 a4 d5 e5 f5 d5 b4 c5 d5 b4 |
+g#5 a5 b5 g#5 e5 f#5 g#5 b5 d6 c6 d6 b5 |
+c6 a5 f5 e5 d5 c6 b5 a5 e5 b5 a5 g#5 |
+a5 f5 d5 c5 b4 a5 g5 f5 c#5 g5 f5 e5 |
+f5 d5 bb4 a4 g#4 f5 e5 d5 a4 e5 d5 c5 |
+d5 b4 g#4 f#4 e4 f#4 g#4 a4 b4 c5 d5 b4 |
+c5 a4 c5 e5 a5 b5 c6 a5 e5 a5 b5 g#5 |
+a5 e5 f5 d5 c5 a5 b4 g#5 a4:8 @0.58 !b4 |
+e4:16 f#4 g#4 a4 b4 c5 d5 e5 f5:8 e5:16 d5 |
+c5:8 a4 c6:4 g4 |
+f#4:8 c6:16 b5 c6:8 e4 d4 c6 |
+b5:16 c6 d6 b5 g5:4+ g5:16 f5 e5 d5 |
+c5 b4 a4 c5 f5 g5 a5 f5 d5 e5 f5 d5 |
+c5 b4 a4 g4 e5 f5 g5 e5 c5 d5 e5 c5 |
+a4 g4 f4 a4 d5 e5 f5 g5 a5 b5 c6 a5 |
+f5 e5 f5 d5 b4 a4 b4 g4 f4 e4 f4 d4 |
+e4 c5 g5 g5 e4 c5 g5 c5 a5 c5 bb5 c5 |
+f4 c5 a5 f5 e5 d5 c5 bb4 a4 g4 f4 e4 |
+f#4 d5 a5 a5 f#4 d5 a5 d5 b5 d5 c6 d5 |
+g4 d5 b5 g5 f5 e5 d5 c5 b4 a4 g4 f4 |
+e4 f4 g4 c5 e5 c5 b4 c5 g4 b4 c5 e5 |
+f4 g4 a4 c5 e5 c5 b4 c5 a4 b4 c5 e5 |
+g4 a4 b4 c5 e5 c5 b4 c5 b4 c5 d5 e5 |
+a4 b4 c5 e5 f5 a5 f5 e5 d5 f5 d5 c5 |
+b4 c5 d5 f5 g5 d6 b5 a5 g5 b5 g5 f5 |
+e5 g5 e5 d5 c5 e5 c5 b4 a4 c5 a4 g4 |
+f4 e5 a5 d5 e5 b4 c5 f#4 g4 c5 g4 b4 |
+eb4 c5 a5:8+ a5:16 c6 b5 a5 g5 f#5 e5 eb5 |
+b5 a5 c6 b5 a5 g5 f#5 e5 b4:8 eb5 |
+e5:4+ e5:16 f#5 g5 a5 bb5 a5 bb5 g5 |
+c#5 d5 e5 f5 g5 f5 g5 e5 a4 c#5 e5 g5 |
+f5:8 d4:16 e4 f4 a4 d5 e5 f5 e5 f5 d5 |
+g#4 a4 b4 c5 d5 c5 d5 b4 e4 g#4 b4 d5 |
+c5 b4 a4 b4 c5 e5 a5 b5 c6 b5 c6 a5 |
+eb5 e5 f#5 g5 a5 g5 a5 f#5 b4 eb5 f#5 a5 |
+g#5 a5 b5 g#5 e5 g#5 d5 g#5 c5 g#5 b4 g#5 |
+c5 e5 a5 e5 c5 e5 b4 e5 c5 e5 a4 e5 |
+g#4 e5 b5 e5 g#4 e5 f#4 e5 g#4 e5 e4 e5 |
+a4 e5 c6 e5 f5 d5 a5 d5 c6 d5 a5 d5 |
+b5 d5 g4 d5 e5 c5 g5 c5 bb5 c5 g5 c5 |
+a5 c5 f4 a4 d5 e5 f5 d5 b4 c5 d5 b4 |
+g#5 a5 b5 g#5 e5 f#5 g#5 b5 d6 c6 d6 b5 |
+c6 a5 f5 e5 d5 c6 b5 a5 e5 b5 a5 g#5 |
+a5 f5 d5 c5 b4 a5 g5 f5 c#5 g5 f5 e5 |
+f5 d5 bb4 a4 g#4 f5 e5 d5 a4 e5 d5 c5 |
+d5 b4 g#4 f#4 e4 f#4 g#4 a4 b4 c5 d5 b4 |
+c5 a4 c5 e5 a5 b5 c6 a5 e5 a5 b5 g#5 |
+a5 e5 f5 d5 *1.08 c5 a5 b4 *1.22 g#5 a4:4^

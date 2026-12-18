@@ -7,7 +7,9 @@ LDLIBS  = -lm
 ENGINE  = src/dsp.c src/fx.c src/instruments.c src/sampler.c src/flute.c src/jazz.c
 SONGS   = $(basename $(notdir $(wildcard songs/*.c)))
 
-all: $(SONGS:%=out/%.mp3) out/bwv1013_allemande.mp3
+PARTITA = bwv1013_allemande bwv1013_corrente bwv1013_sarabande bwv1013_bourree
+
+all: $(SONGS:%=out/%.mp3) $(PARTITA:%=out/%.mp3)
 
 bin/%: songs/%.c $(ENGINE) src/synth.h
 	@mkdir -p bin
@@ -22,10 +24,22 @@ bin/dtw2: tools/dtw2.c
 	@mkdir -p bin
 	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
 
-# BWV 1013 joué par le modèle, pour comparer à l'enregistrement réel
+# Partita BWV 1013 complète jouée par le modèle
 out/bwv1013_allemande.wav: bin/play_score scores/bwv1013_allemande.txt
 	@mkdir -p out
 	./bin/play_score scores/bwv1013_allemande.txt 66 $@
+
+out/bwv1013_corrente.wav: bin/play_score scores/bwv1013_corrente.txt
+	@mkdir -p out
+	./bin/play_score scores/bwv1013_corrente.txt 130 $@ 0.4
+
+out/bwv1013_sarabande.wav: bin/play_score scores/bwv1013_sarabande.txt
+	@mkdir -p out
+	./bin/play_score scores/bwv1013_sarabande.txt 54 $@ 0.75
+
+out/bwv1013_bourree.wav: bin/play_score scores/bwv1013_bourree.txt
+	@mkdir -p out
+	./bin/play_score scores/bwv1013_bourree.txt 136 $@ 0.35
 
 out/%.wav: bin/%
 	@mkdir -p out

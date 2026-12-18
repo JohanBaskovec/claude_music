@@ -140,6 +140,7 @@ typedef struct {
     float vib;         /* profondeur du vibrato (1 = vibrato moyen d'un flûtiste moderne) */
     float bpos;        /* position dans la mesure (noires) ; rempli par flute_parse */
     float qdur;        /* durée écrite (noires) ; 0 = pas de rubato (notes posées à la main) */
+    float bar_beats;   /* noires par mesure (0 ou 4 = 4/4, 3 = 3/4, 2 = 2/4) */
     float scoop;       /* attaque « par en dessous » (jazz) : la note part n demi-tons plus bas */
     float fall;        /* chute en fin de note (jazz) : n demi-tons, le son s'éteint en tombant */
 } FluteNote;
@@ -153,8 +154,9 @@ void flute_set_timbre(int timbre);
 typedef struct {
     double bpm, sec, pos; /* pos en noires, sec en secondes */
     double dur, stretch;  /* durée courante (noires), étirement du tempo */
+    double bar_beats;     /* noires par mesure (4.0 par défaut, changé par =3/4, =2/4...) */
     float dyn, vib;
-    int bar, in_slur;
+    int bar, in_slur, tied;
 } ScoreState;
 
 /*
@@ -163,11 +165,13 @@ typedef struct {
  *   :16 :8 :4 :2 :1 durée (avec '.' pour pointée), gardée pour les notes suivantes
  *   r               silence
  *   ( ... )         notes liées (pas de coup de langue)
+ *   +               liaison de tenue vers la note suivante (même hauteur, fusionne les durées)
  *   !               respiration avant la note
  *   ~  %            trille à la note supérieure, ton / demi-ton
  *   ^               point d'orgue
  *   @0.6            nuance (pression)   *1.1  étirement du tempo   ~v0.5  vibrato
- *   |               barre de mesure (vérifiée)
+ *   =3/4  =2/4      chiffrage de mesure (4/4 par défaut)
+ *   |               barre de mesure (vérifiée ; la 1re mesure peut être une anacrouse)
  */
 void score_init(ScoreState *st, double bpm, double start_sec);
 int  flute_parse(const char *score, ScoreState *st, float dyn_scale, FluteNote *out, int n, int max);

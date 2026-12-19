@@ -92,6 +92,17 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
   majeur (*Océan de verre*), synthèse polyphonique des thèmes et coda *Version de verre*. 20
   timbres entièrement synthétisés sur mesure (kick boisé-caoutchouc, caisse claire céramique,
   fouet FM élastique, charleston en aiguilles de verre, cymbale-cloche modulée, etc.).
+- `rapace` — *Rapace*, breakcore / IDM modulaire polyphonique et multi-tempos en ré mineur,
+  2:26 (`songs/rapace.c`). Inspiré de *Former Eagle* (*Your Face*) de Venetian Snares : zéro
+  sample, pas de 4/4 et aucune répétition mécanique ; 6 changements de tempo et de métrique
+  (`92 BPM 7/8` → `118 BPM 11/8` → `156 BPM 9/8` → `78 BPM 5/4` → `134 BPM 13/8` →
+  `172 BPM 7/8 & 5/8` → ritardando `84→64 BPM`). 6 synthés à grain complexe (voix principale à
+  4 oscillateurs, wavefolder, 3 formants et peigne interne, orgue-cloche sur bande oxydée,
+  cithare Karplus-Strong à dispersion allpass, lead hard-sync Chebyshev, basse grondante à
+  formants mobiles, chœur de bande) et 8 voix de batterie breakcore claquante et mélodique
+  (caisses claires à résonateur en peigne accordé chantant des arpèges en triples/quadruples-croches,
+  toms/tablas modulaires mélodiques, charleston bronze 8 partiels FM, crash renversée,
+  percussions ring-mod, arrêt de bande et bitcrush chirurgicaux).
 
 ## Calibration de la flûte sur de vrais enregistrements
 

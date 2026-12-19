@@ -103,6 +103,17 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
   (caisses claires à résonateur en peigne accordé chantant des arpèges en triples/quadruples-croches,
   toms/tablas modulaires mélodiques, charleston bronze 8 partiels FM, crash renversée,
   percussions ring-mod, arrêt de bande et bitcrush chirurgicaux).
+- `mercure` — *Mercure*, breakcore néo-classique / modulaire supersonique en do# mineur
+  (et mineur hongrois), 2:09 (`songs/mercure.c`). Dans l'esprit des morceaux rapides et denses
+  de Venetian Snares (*Red Orange 2*, *Stockpiles of Sentiment*, *Detrimentalist*) : 100 % C pur,
+  zéro sample externe, 100 % composé. Moteur de breakcore *tracker* basé sur 8 cellules de break
+  acoustique compressées synthétisées au démarrage (kick, snare, ghost, shuffle, ride, crash,
+  piccolo, tom) puis découpées, renversées, pitch-shiftées, retriggées (1/32–1/128) et passées
+  dans un résonateur en peigne accordé, avec pauses sèches coupées au scalpel, arrêt de bande et
+  bitcrush. Polyphonie virtuose à 5 voix (piano préparé à 3 cordes en doubles-croches, cordes de
+  chambre frottées, acide vipère, essaim FM 3 opérateurs, basse Reese) sur 6 mouvements et
+  6 tempos (`194 BPM 7/8` → `208 BPM 11/8` → `126 BPM 5/4` → `198 BPM 13/8` → `214 BPM 7/8 & 5/8`
+  → ritardando `98→72 BPM`).
 
 ## Calibration de la flûte sur de vrais enregistrements
 

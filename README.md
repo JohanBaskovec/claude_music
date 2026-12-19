@@ -82,12 +82,16 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
   lamento grave en 3/4, 8 variations contrastées (cantabile orné, soupirs liés avec éclair
   napolitain, vagues de doubles-croches, bariolage à deux voix, orage sur deux octaves, oasis
   *Maggiore* en mi majeur et retour chromatique tragique), puis retour transfiguré du thème.
-- `visage` — *Visage*, breakcore bizarre et hyper-technique en do mineur hongrois, 202 BPM,
-  2:58 (`songs/visage.c`). Dans l'esprit de Venetian Snares (*Detrimentalist* / *Your Face*) :
-  mesures impaires (`7/4`, `11/8`, `13/8`, `5/4`), 3 breaks synthétisés découpés tranche par
-  tranche (roulements drill'n'bass jusqu'au buzz 1/128, filtres acides, ring-mod, mélodies de
-  caisses claires au résonateur en peigne, gel granulaire), 303 acide, basse neuro-FM à formants
-  parlants, zaps modulaires, chœur de formants, cordes de chambre et célesta désaccordé.
+- `visage` — *Visage*, électronique modulaire / breakcore mélodique en fa# mineur, 7/8
+  (`4+4+6`), 166 BPM, 3:26 (`songs/visage.c`). Dans l'esprit de *Your Face* de Venetian Snares :
+  100 % composé (aucun générateur aléatoire), un même thème mélodique polyphonique du début à la
+  fin avec passage de relais entre synthés (touches de verre FM qui s'effacent en jeu épuré quand
+  le lead liquide ou le pincé Buchla LPG prennent le thème développé), micro-bruits mélodiques
+  baladeurs en stéréo (bulles résonantes, ressorts accordés, rims céramiques) toujours consonants,
+  déstructuration (canon décalé en 7/8, renversement sur la gamme), accalmie sans batterie en La
+  majeur (*Océan de verre*), synthèse polyphonique des thèmes et coda *Version de verre*. 20
+  timbres entièrement synthétisés sur mesure (kick boisé-caoutchouc, caisse claire céramique,
+  fouet FM élastique, charleston en aiguilles de verre, cymbale-cloche modulée, etc.).
 
 ## Calibration de la flûte sur de vrais enregistrements
 

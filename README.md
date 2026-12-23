@@ -133,6 +133,19 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
   phaser allpass 6 étages stéréo, acide Ladder 4 pôles non-linéaire suréchantillonné 4×, batterie
   physique (caisses claires à 12 modes de Bessel + timbre excité non-linéairement par la peau,
   cymbales bronze à 32 modes couplés, pièce FDN 4 canaux, compresseur FET) et mastering Mid/Side.
+- `labyrinthe` — *Labyrinthe*, breakcore néo-classique & analogique haute fidélité en si mineur,
+  2:38 (`songs/labyrinthe.c`, `92 → 168 → 184 → 86 → 190 → 72 BPM`, mesures impaires `7/8`,
+  `11/8` et `5/4`, 100 % C pur, zéro sample). Chaque instrument a été sculpté et audité en solo
+  en laboratoire avant la composition : batterie acoustique réaliste (grosse caisse feutre/bois
+  sèche, caisse claire à peau vite amortie + timbre multi-bande évolutif, cymbales bronze B20 à
+  16 partiels FM-brouillés et chatoiement de cloche, toms boisés, 16 premières réflexions stéréo
+  de pièce, compresseur bus 4 ms, reverse-snares et roulements breakcore 1/32–1/128), piano de
+  concert / feutré à inharmonicité exacte (`f_n = n f_0 sqrt(1 + B n^2)`) sur 2 cordes couplées
+  à double décroissance, quatuor/ensemble de cordes de chambre (6 archets asynchrones indépendants
+  par note avec EQ bois stéréo), poly-synthé analogique Prophet/Juno à filtre Ladder 4 pôles 2× et
+  chorus BBD stéréo, lead modulaire liquide velouté, basse analogique profonde et micro-percussions
+  cristallines. Arc dramatique en 6 actes avec thème central unique, pause-choc *Stockpiles*,
+  arrêt de bande, accalmie *Clairière* en Ré majeur (`5/4`) et climax orchestral/breakcore ciselé.
 
 ## Calibration de la flûte sur de vrais enregistrements
 

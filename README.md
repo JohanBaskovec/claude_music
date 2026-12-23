@@ -122,6 +122,17 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
   cordes, cordes de chambre frottées, lead modulaire à grain organique) et de vrais hauts et bas
   dynamiques en 6 actes (prélude de chambre sans batterie → entrée du break → montée & relais →
   accalmie totale en `5/4` → apogée à `196 BPM` → coda lente en ritardando).
+- `obsidienne` — *Obsidienne*, breakcore néo-classique & modulaire haute définition en fa mineur,
+  2:12 (`songs/obsidienne.c`, `184 → 96 → 194 BPM`, `7/8` & `5/4`). Sound design physique, modal,
+  spectral et suréchantillonné en C pur (zéro sample) : violoncelle/alto physique (excitation
+  d'archet Helmholtz + colophane + banc modal de caisse en bois à 12 modes), piano préparé physique
+  (marteau feutre non-linéaire `dx^2.5` + 3 cordes à dispersion allpass d'ordre 4 + table
+  d'harmonie à 8 modes + résonance sympathique globale sur 12 cordes), synthé West-Coast Buchla
+  (Through-Zero FM + wavefolder 2 étages suréchantillonné 2× + Vactrol LPG + micro-shimmer stéréo
+  + hystérésis de bande), chœur spectral à 24 partiels indépendants, basse Neuro multi-bande à
+  phaser allpass 6 étages stéréo, acide Ladder 4 pôles non-linéaire suréchantillonné 4×, batterie
+  physique (caisses claires à 12 modes de Bessel + timbre excité non-linéairement par la peau,
+  cymbales bronze à 32 modes couplés, pièce FDN 4 canaux, compresseur FET) et mastering Mid/Side.
 
 ## Calibration de la flûte sur de vrais enregistrements
 

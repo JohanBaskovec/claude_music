@@ -114,6 +114,14 @@ Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
   chambre frottées, acide vipère, essaim FM 3 opérateurs, basse Reese) sur 6 mouvements et
   6 tempos (`194 BPM 7/8` → `208 BPM 11/8` → `126 BPM 5/4` → `198 BPM 13/8` → `214 BPM 7/8 & 5/8`
   → ritardando `98→72 BPM`).
+- `eclipse` — *Éclipse*, breakcore néo-classique / modulaire rapide et dynamique en mi mineur,
+  2:07 (`songs/eclipse.c`). Allie vitesse breakcore (`188 → 196 BPM` en `7/8`, 8 cellules de break
+  acoustique compressées synthétisées en C pur, retriggers 1/32–1/128, caisses claires au peigne
+  accordé, silence-choc, arrêt de bande et bitcrush) et cohérence musicale stricte : un seul thème
+  mémorable en mi mineur (et son développement), un soliste clair à la fois (piano préparé à 3
+  cordes, cordes de chambre frottées, lead modulaire à grain organique) et de vrais hauts et bas
+  dynamiques en 6 actes (prélude de chambre sans batterie → entrée du break → montée & relais →
+  accalmie totale en `5/4` → apogée à `196 BPM` → coda lente en ritardando).
 
 ## Calibration de la flûte sur de vrais enregistrements
 

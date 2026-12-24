@@ -95,11 +95,16 @@ static inline size_t st_song_to_json(const StudioSong *s, char *out, size_t cap)
     for (int i = 0; i < ST_NUM_KNOBS; i++) { if (i) sb_ch(&b, ','); sb_f2(&b, s->knobs[i]); }
     sb_str(&b, "],\"marks\":[");
     for (int i = 0; i < s->bars; i++) { if (i) sb_ch(&b, ','); sb_int(&b, s->bar_mark[i]); }
+    sb_str(&b, "],\"bar_steps\":[");
+    for (int i = 0; i < s->bars; i++) { if (i) sb_ch(&b, ','); sb_int(&b, s->bar_steps[i]); }
+    sb_str(&b, "],\"bar_bpm\":[");
+    for (int i = 0; i < s->bars; i++) { if (i) sb_ch(&b, ','); sb_f2(&b, s->bar_bpm[i]); }
 
     sb_str(&b, "],\"drums\":[");
     int first = 1;
     for (int bar = 0; bar < s->bars; bar++) {
-        for (int st = 0; st < s->steps_per_bar; st++) {
+        int spb = st_bar_steps(s, bar);
+        for (int st = 0; st < spb; st++) {
             for (int ln = 0; ln < ST_DRUM_LANES; ln++) {
                 uint8_t v = s->drums[bar][st][ln];
                 if (!v) continue;
@@ -302,15 +307,31 @@ static inline int st_song_from_json(StudioSong *dst, const char *json, size_t le
                     }
                 }
             } else j_skip(&c);
-        } else if (st_eq(key, "mute") || st_eq(key, "solo") || st_eq(key, "marks")) {
-            uint8_t *arr = st_eq(key, "mute") ? tmp.mute : (st_eq(key, "solo") ? tmp.solo : tmp.bar_mark);
-            int maxn = st_eq(key, "marks") ? ST_MAX_BARS : ST_NUM_TRACKS;
+        } else if (st_eq(key, "mute") || st_eq(key, "solo") || st_eq(key, "marks") || st_eq(key, "bar_steps")) {
+            uint8_t *arr = st_eq(key, "mute") ? tmp.mute :
+                           (st_eq(key, "solo") ? tmp.solo :
+                           (st_eq(key, "marks") ? tmp.bar_mark : tmp.bar_steps));
+            int maxn = (st_eq(key, "marks") || st_eq(key, "bar_steps")) ? ST_MAX_BARS : ST_NUM_TRACKS;
+            int hi_v = st_eq(key, "bar_steps") ? ST_MAX_STEPS : 2;
             if (j_eat(&c, '[')) {
                 int i = 0;
                 if (!j_eat(&c, ']')) {
                     for (;;) {
                         int iv = 0;
-                        if (j_int(&c, &iv) && i < maxn) arr[i] = (uint8_t)st_clampi(iv, 0, 2);
+                        if (j_int(&c, &iv) && i < maxn) arr[i] = (uint8_t)st_clampi(iv, 0, hi_v);
+                        i++;
+                        if (j_eat(&c, ',')) continue;
+                        j_eat(&c, ']'); break;
+                    }
+                }
+            } else j_skip(&c);
+        } else if (st_eq(key, "bar_bpm")) {
+            if (j_eat(&c, '[')) {
+                int i = 0;
+                if (!j_eat(&c, ']')) {
+                    for (;;) {
+                        float fv = 0.0f;
+                        if (j_num(&c, &fv) && i < ST_MAX_BARS) tmp.bar_bpm[i] = fv;
                         i++;
                         if (j_eat(&c, ',')) continue;
                         j_eat(&c, ']'); break;
@@ -442,10 +463,33 @@ static inline int st_apply_patch_cur(StudioSong *s, JCur *c, int depth)
         return 1;
     }
 
-    if (st_eq(op, "set_bpm") && bpm > 0.0f) s->bpm = bpm;
-    else if (st_eq(op, "set_meter")) s->steps_per_bar = (uint8_t)st_clampi(steps, 8, ST_MAX_STEPS);
-    else if (st_eq(op, "set_bars")) s->bars = (uint8_t)st_clampi(bars, 1, ST_MAX_BARS);
-    else if (st_eq(op, "set_loop")) {
+    if (st_eq(op, "set_bpm")) {
+        if (has_bar && bar >= 0 && bar < ST_MAX_BARS) {
+            s->bar_bpm[bar] = (bpm > 0.0f) ? bpm : 0.0f;
+        } else if (has_start && has_end) {
+            for (int b = st_clampi(start, 0, ST_MAX_BARS - 1); b < st_clampi(end, 1, ST_MAX_BARS); b++)
+                s->bar_bpm[b] = (bpm > 0.0f) ? bpm : 0.0f;
+        } else if (bpm > 0.0f) {
+            s->bpm = bpm;
+            st_memset(s->bar_bpm, 0, sizeof(s->bar_bpm));
+        }
+    } else if (st_eq(op, "set_meter")) {
+        uint8_t sv = (steps == 0) ? 0 : (uint8_t)st_clampi(steps, 6, ST_MAX_STEPS);
+        if (has_bar && bar >= 0 && bar < ST_MAX_BARS) {
+            s->bar_steps[bar] = sv;
+        } else if (has_start && has_end) {
+            for (int b = st_clampi(start, 0, ST_MAX_BARS - 1); b < st_clampi(end, 1, ST_MAX_BARS); b++)
+                s->bar_steps[b] = sv;
+        } else if (sv >= 6) {
+            s->steps_per_bar = sv;
+            st_memset(s->bar_steps, 0, sizeof(s->bar_steps));
+        }
+    } else if (st_eq(op, "set_bar") && has_bar && bar >= 0 && bar < ST_MAX_BARS) {
+        if (steps >= 6 && steps <= ST_MAX_STEPS) s->bar_steps[bar] = (uint8_t)steps;
+        if (bpm > 0.0f) s->bar_bpm[bar] = bpm;
+    } else if (st_eq(op, "set_bars")) {
+        s->bars = (uint8_t)st_clampi(bars, 1, ST_MAX_BARS);
+    } else if (st_eq(op, "set_loop")) {
         if (has_start) s->loop_start = (uint8_t)st_clampi(start, 0, s->bars - 1);
         if (has_end)   s->loop_end   = (uint8_t)st_clampi(end, 1, s->bars);
     } else if (st_eq(op, "set_title")) st_copy_str(s->title, text, sizeof(s->title));

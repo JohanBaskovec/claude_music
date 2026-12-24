@@ -9,12 +9,12 @@
 
 #include "studio_math.h"
 
-#define ST_MAX_BARS     16
+#define ST_MAX_BARS     32
 #define ST_MAX_STEPS    24  /* max 24 doubles-croches/mesure (ex. 11/8=22, 5/4=20, 7/8=14, 4/4=16) */
 #define ST_DRUM_LANES    8
 #define ST_NUM_TRACKS    6
 #define ST_MEL_TRACKS    5
-#define ST_MAX_NOTES   256
+#define ST_MAX_NOTES   512
 #define ST_NUM_KNOBS     8
 
 enum {
@@ -56,7 +56,7 @@ enum {
 
 typedef struct {
     uint8_t bar;     /* 0 .. bars-1 */
-    uint8_t step;    /* 0 .. steps_per_bar-1 */
+    uint8_t step;    /* 0 .. bar_steps[bar]-1 */
     uint8_t len;     /* durée en doubles-croches (1..32) */
     uint8_t midi;    /* note MIDI 24..100 */
     uint8_t vel;     /* vélocité 1..127 */
@@ -67,13 +67,16 @@ typedef struct {
     char title[64];
     char feedback[256];
 
-    float bpm;             /* 60..220 */
-    uint8_t steps_per_bar; /* 10(5/8), 14(7/8), 16(4/4), 18(9/8), 20(5/4), 22(11/8) */
-    uint8_t bars;          /* 1..16 */
-    uint8_t loop_start;    /* 0..bars-1 */
-    uint8_t loop_end;      /* 1..bars (exclusif) */
-    uint8_t key_root;      /* 0..11 (11 = Si / B) */
-    uint8_t key_minor;     /* 1 = mineur, 0 = majeur */
+    float bpm;                        /* tempo global par défaut (50..240) */
+    uint8_t steps_per_bar;            /* métrique globale par défaut (6..24) */
+    uint8_t bars;                     /* 1..32 */
+    uint8_t loop_start;               /* 0..bars-1 */
+    uint8_t loop_end;                 /* 1..bars (exclusif) */
+    uint8_t key_root;                 /* 0..11 (11 = Si / B) */
+    uint8_t key_minor;                /* 1 = mineur, 0 = majeur */
+
+    uint8_t bar_steps[ST_MAX_BARS];   /* 0 = hérite steps_per_bar, sinon 6..24 par mesure */
+    float   bar_bpm[ST_MAX_BARS];     /* 0 = hérite bpm, sinon 50..240 par mesure */
 
     float   vol[ST_NUM_TRACKS];
     float   pan[ST_NUM_TRACKS];
@@ -87,6 +90,20 @@ typedef struct {
     uint16_t   note_count[ST_MEL_TRACKS];
     StudioNote notes[ST_MEL_TRACKS][ST_MAX_NOTES];
 } StudioSong;
+
+static inline int st_bar_steps(const StudioSong *s, int bar)
+{
+    if (bar >= 0 && bar < ST_MAX_BARS && s->bar_steps[bar] >= 6 && s->bar_steps[bar] <= ST_MAX_STEPS)
+        return (int)s->bar_steps[bar];
+    return st_clampi((int)s->steps_per_bar, 6, ST_MAX_STEPS);
+}
+
+static inline float st_bar_bpm(const StudioSong *s, int bar)
+{
+    if (bar >= 0 && bar < ST_MAX_BARS && s->bar_bpm[bar] >= 40.0f && s->bar_bpm[bar] <= 260.0f)
+        return s->bar_bpm[bar];
+    return st_clampf(s->bpm, 50.0f, 240.0f);
+}
 
 static inline void st_copy_str(char *dst, const char *src, size_t cap)
 {
@@ -144,8 +161,8 @@ static inline int st_song_del_note(StudioSong *s, int mel_idx, int bar, int step
 
 static inline void st_song_sanitize(StudioSong *s)
 {
-    s->bpm = st_clampf(s->bpm, 60.0f, 220.0f);
-    if (s->steps_per_bar < 8 || s->steps_per_bar > ST_MAX_STEPS) s->steps_per_bar = 14;
+    s->bpm = st_clampf(s->bpm, 50.0f, 240.0f);
+    if (s->steps_per_bar < 6 || s->steps_per_bar > ST_MAX_STEPS) s->steps_per_bar = 14;
     if (s->bars < 1) s->bars = 1;
     if (s->bars > ST_MAX_BARS) s->bars = ST_MAX_BARS;
     if (s->loop_start >= s->bars) s->loop_start = 0;
@@ -159,7 +176,12 @@ static inline void st_song_sanitize(StudioSong *s)
         s->solo[t] = s->solo[t] ? 1 : 0;
     }
     for (int k = 0; k < ST_NUM_KNOBS; k++) s->knobs[k] = st_clampf(s->knobs[k], 0.0f, 1.0f);
-    for (int b = 0; b < ST_MAX_BARS; b++) if (s->bar_mark[b] > 2) s->bar_mark[b] = 0;
+    for (int b = 0; b < ST_MAX_BARS; b++) {
+        if (s->bar_mark[b] > 2) s->bar_mark[b] = 0;
+        if (s->bar_steps[b] != 0 && (s->bar_steps[b] < 6 || s->bar_steps[b] > ST_MAX_STEPS))
+            s->bar_steps[b] = 0;
+        if (s->bar_bpm[b] != 0.0f) s->bar_bpm[b] = st_clampf(s->bar_bpm[b], 50.0f, 240.0f);
+    }
     for (int m = 0; m < ST_MEL_TRACKS; m++) {
         if (s->note_count[m] > ST_MAX_NOTES) s->note_count[m] = ST_MAX_NOTES;
     }

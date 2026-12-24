@@ -18,7 +18,7 @@
 
 #define FB_MAX_W 1280
 #define FB_MAX_H  960
-#define IO_CAP  65536
+#define IO_CAP 131072
 #define AUD_MAX  2048
 
 /* Buffers statiques dans la mémoire linéaire WASM (zéro malloc !) */
@@ -32,7 +32,8 @@ static StudioEngine g_eng;
 /* État UI pur C */
 static int g_w = 420, g_h = 740;
 static int g_tab = TRK_DRUMS;       /* 0..5 = pistes, 6 = MIX */
-static int g_edit_bar = 0;          /* mesure actuellement affichée */
+static int g_edit_bar = 0;          /* mesure actuellement affichée (0..bars-1) */
+static int g_bar_page = 0;          /* page de 8 mesures quand bars > 8 */
 static int g_oct_base[ST_MEL_TRACKS] = { 60, 48, 48, 60, 33 }; /* MIDI bas du piano roll */
 static int g_note_len = 2;          /* durée par défaut des nouvelles notes */
 static int g_dirty = 0;             /* 1 si l'utilisateur a modifié g_song */
@@ -273,6 +274,21 @@ static int hit(int px, int py, int x, int y, int w, int h)
     return px >= x && px < x + w && py >= y && py < y + h;
 }
 
+static const char *meter_label(int spb)
+{
+    if (spb == 6)  return "3/8";
+    if (spb == 8)  return "2/4";
+    if (spb == 10) return "5/8";
+    if (spb == 12) return "3/4";
+    if (spb == 14) return "7/8";
+    if (spb == 16) return "4/4";
+    if (spb == 18) return "9/8";
+    if (spb == 20) return "5/4";
+    if (spb == 22) return "11/8";
+    if (spb == 24) return "6/4";
+    return "7/8";
+}
+
 /* ==================== RENDU VISUEL DU STUDIO EN C PUR ==================== */
 
 static void render_ui(void)
@@ -280,7 +296,12 @@ static void render_ui(void)
     UiLayout L = get_layout();
     fill_rect(0, 0, g_w, g_h, c_bg);
 
-    /* ---- 1. BARRE DE TRANSPORT ---- */
+    int ed_spb = st_bar_steps(&g_song, g_edit_bar);
+    float ed_bpm = st_bar_bpm(&g_song, g_edit_bar);
+    int custom_bpm = (g_song.bar_bpm[g_edit_bar] > 0.0f);
+    int custom_met = (g_song.bar_steps[g_edit_bar] > 0);
+
+    /* ---- 1. BARRE DE TRANSPORT (BPM & métrique de la mesure sélectionnée) ---- */
     int tx = L.pad, ty = L.y_top, th = L.h_top;
     int tw = g_w - 2 * L.pad;
     fill_round(tx, ty, tw, th, c_panel);
@@ -291,28 +312,23 @@ static void render_ui(void)
     fill_round(tx + 5, ty + 5, play_w, th - 10, blend(c_panel2, pcol, 195));
     draw_text_center(tx + 5, ty + 5, play_w, th - 10, g_eng.playing ? "= STOP" : "> PLAY", L.sc, rgb(10, 12, 16));
 
-    /* BPM [-] 168 [+] */
+    /* BPM [-] 168 [+] de la mesure courante */
     int bx = tx + play_w + 10;
     int bw_btn = (g_w >= 540) ? 34 : 26;
     int bw_lbl = (g_w >= 540) ? 84 : 52;
     fill_round(bx, ty + 6, bw_btn, th - 12, c_panel2);
     draw_text_center(bx, ty + 6, bw_btn, th - 12, "-", L.sc, c_text);
-    char bstr[16]; int_to_str((int)(g_song.bpm + 0.5f), bstr);
-    draw_text_center(bx + bw_btn, ty + 6, bw_lbl, th - 12, bstr, L.sc, c_gold);
+    char bstr[16]; int_to_str((int)(ed_bpm + 0.5f), bstr);
+    draw_text_center(bx + bw_btn, ty + 6, bw_lbl, th - 12, bstr, L.sc, custom_bpm ? c_playhead : c_gold);
     fill_round(bx + bw_btn + bw_lbl, ty + 6, bw_btn, th - 12, c_panel2);
     draw_text_center(bx + bw_btn + bw_lbl, ty + 6, bw_btn, th - 12, "+", L.sc, c_text);
 
-    /* Métrique [7/8] */
+    /* Métrique [7/8] de la mesure courante */
     int mx = bx + bw_btn * 2 + bw_lbl + 8;
     int mw = (g_w >= 540) ? 68 : 44;
-    const char *mstr = (g_song.steps_per_bar == 14) ? "7/8" :
-                       (g_song.steps_per_bar == 22) ? "11/8" :
-                       (g_song.steps_per_bar == 20) ? "5/4" :
-                       (g_song.steps_per_bar == 16) ? "4/4" :
-                       (g_song.steps_per_bar == 18) ? "9/8" : "5/8";
     fill_round(mx, ty + 6, mw, th - 12, c_panel2);
-    stroke_rect(mx, ty + 6, mw, th - 12, c_border);
-    draw_text_center(mx, ty + 6, mw, th - 12, mstr, L.sc, c_playhead);
+    stroke_rect(mx, ty + 6, mw, th - 12, custom_met ? c_playhead : c_border);
+    draw_text_center(mx, ty + 6, mw, th - 12, meter_label(ed_spb), L.sc, c_playhead);
 
     /* VU mètre stéréo + indicateur SYNC */
     int vx = mx + mw + 10;
@@ -355,14 +371,32 @@ static void render_ui(void)
         }
     }
 
-    /* ---- 3. BANDEAU MESURES + MARQUEURS + BOUCLE ---- */
+    /* ---- 3. BANDEAU MESURES (paginé par 8 jusqu'à 32 mesures) + MARQUEURS + BOUCLE ---- */
     int nbars = st_clampi(g_song.bars, 1, ST_MAX_BARS);
+    int max_page = (nbars - 1) / 8;
+    if (g_bar_page > max_page) g_bar_page = max_page;
+    int p_start = g_bar_page * 8;
+    int p_cnt = nbars - p_start;
+    if (p_cnt > 8) p_cnt = 8;
+
     int act_w = (g_w >= 540) ? 148 : 102;
-    int bars_area = tw - act_w - 6;
-    int bar_w = (bars_area - (nbars - 1) * 3) / nbars;
-    if (bar_w < 18) bar_w = 18;
-    for (int b = 0; b < nbars; b++) {
-        int x = L.pad + b * (bar_w + 3);
+    int nav_w = (nbars > 8) ? ((g_w >= 540) ? 26 : 20) : 0;
+    int bx0 = L.pad + (nav_w ? nav_w + 3 : 0);
+    int bars_area = tw - act_w - 6 - (nav_w ? (nav_w + 3) * 2 : 0);
+    int bar_w = (bars_area - (p_cnt - 1) * 3) / p_cnt;
+    if (bar_w < 16) bar_w = 16;
+
+    if (nav_w) {
+        fill_round(L.pad, L.y_bars, nav_w, L.h_bars, g_bar_page > 0 ? c_panel2 : c_panel);
+        draw_text_center(L.pad, L.y_bars, nav_w, L.h_bars, "-", 1, g_bar_page > 0 ? c_text : c_dim);
+        int nx = bx0 + p_cnt * (bar_w + 3);
+        fill_round(nx, L.y_bars, nav_w, L.h_bars, g_bar_page < max_page ? c_panel2 : c_panel);
+        draw_text_center(nx, L.y_bars, nav_w, L.h_bars, "+", 1, g_bar_page < max_page ? c_text : c_dim);
+    }
+
+    for (int k = 0; k < p_cnt; k++) {
+        int b = p_start + k;
+        int x = bx0 + k * (bar_w + 3);
         int in_loop = (b >= g_song.loop_start && b < g_song.loop_end);
         int is_ed   = (b == g_edit_bar);
         int is_pl   = (g_eng.playing && b == g_eng.cur_bar);
@@ -373,6 +407,9 @@ static void render_ui(void)
 
         char num[6]; int_to_str(b + 1, num);
         draw_text_center(x, L.y_bars, bar_w, L.h_bars - 6, num, L.sc, is_ed ? rgb(10, 12, 16) : (in_loop ? c_text : c_dim));
+        /* Petit point cyan en haut à droite si la mesure a sa propre métrique ou son propre BPM */
+        if (g_song.bar_steps[b] != 0 || g_song.bar_bpm[b] != 0.0f)
+            fill_rect(x + bar_w - 5, L.y_bars + 3, 3, 3, is_ed ? rgb(10, 12, 16) : c_playhead);
         if (g_song.bar_mark[b] == MARK_LIKE)
             fill_rect(x + 3, L.y_bars + L.h_bars - 5, bar_w - 6, 3, c_gold);
         else if (g_song.bar_mark[b] == MARK_CHANGE)
@@ -393,14 +430,18 @@ static void render_ui(void)
     int lp_all = (g_song.loop_start == 0 && g_song.loop_end == g_song.bars);
     fill_round(ax + mw2 + 4, L.y_bars, act_w - mw2 - 4, L.h_bars,
                lp_all ? c_panel2 : blend(c_panel2, c_playhead, 150));
-    char ltxt[12];
-    if (lp_all) st_copy_str(ltxt, "ALL", sizeof(ltxt));
-    else {
+    char ltxt[16];
+    if (lp_all) {
+        st_copy_str(ltxt, "ALL", sizeof(ltxt));
+    } else {
+        char s1[6], s2[6];
+        int_to_str(g_song.loop_start + 1, s1);
         int p = 0;
-        ltxt[p++] = (char)('1' + g_song.loop_start);
+        for (int i = 0; s1[i]; i++) ltxt[p++] = s1[i];
         if (g_song.loop_end > g_song.loop_start + 1) {
             ltxt[p++] = '-';
-            ltxt[p++] = (char)('0' + g_song.loop_end);
+            int_to_str(g_song.loop_end, s2);
+            for (int i = 0; s2[i]; i++) ltxt[p++] = s2[i];
         }
         ltxt[p] = '\0';
     }
@@ -411,7 +452,7 @@ static void render_ui(void)
     fill_round(wx, wy, ww, wh, c_panel);
     stroke_rect(wx, wy, ww, wh, c_border);
 
-    int spb = st_clampi(g_song.steps_per_bar, 8, ST_MAX_STEPS);
+    int spb = ed_spb;
 
     if (g_tab == TRK_DRUMS) {
         static const char *lnames[ST_DRUM_LANES] = { "KCK", "SNR", "GHT", "CH", "OH", "RID", "TOM", "RLL" };
@@ -627,20 +668,23 @@ static void handle_pointer(int kind, int px, int py)
         int bw_btn = (g_w >= 540) ? 34 : 26;
         int bw_lbl = (g_w >= 540) ? 84 : 52;
         if (hit(px, py, bx, ty + 4, bw_btn, th - 8)) {
-            g_song.bpm = st_clampf(g_song.bpm - 2.0f, 60.0f, 220.0f);
+            float nb = st_clampf(st_bar_bpm(&g_song, g_edit_bar) - 2.0f, 50.0f, 240.0f);
+            g_song.bar_bpm[g_edit_bar] = nb;
             g_dirty = 1; return;
         }
         if (hit(px, py, bx + bw_btn + bw_lbl, ty + 4, bw_btn, th - 8)) {
-            g_song.bpm = st_clampf(g_song.bpm + 2.0f, 60.0f, 220.0f);
+            float nb = st_clampf(st_bar_bpm(&g_song, g_edit_bar) + 2.0f, 50.0f, 240.0f);
+            g_song.bar_bpm[g_edit_bar] = nb;
             g_dirty = 1; return;
         }
         int mx = bx + bw_btn * 2 + bw_lbl + 8;
         int mw = (g_w >= 540) ? 68 : 44;
         if (hit(px, py, mx, ty + 4, mw, th - 8)) {
-            static const uint8_t meters[6] = { 14, 22, 20, 16, 18, 10 };
+            static const uint8_t meters[7] = { 14, 22, 20, 16, 18, 12, 10 };
+            int cur_spb = st_bar_steps(&g_song, g_edit_bar);
             int next = 0;
-            for (int k = 0; k < 6; k++) if (meters[k] == g_song.steps_per_bar) { next = (k + 1) % 6; break; }
-            g_song.steps_per_bar = meters[next];
+            for (int k = 0; k < 7; k++) if (meters[k] == cur_spb) { next = (k + 1) % 7; break; }
+            g_song.bar_steps[g_edit_bar] = meters[next];
             g_dirty = 1; return;
         }
         return;
@@ -656,16 +700,34 @@ static void handle_pointer(int kind, int px, int py)
         return;
     }
 
-    /* 3. Mesures + Marqueurs + Boucle */
+    /* 3. Mesures (paginées par 8) + Marqueurs + Boucle */
     if (py >= L.y_bars && py < L.y_bars + L.h_bars) {
         int nbars = st_clampi(g_song.bars, 1, ST_MAX_BARS);
+        int max_page = (nbars - 1) / 8;
+        if (g_bar_page > max_page) g_bar_page = max_page;
+        int p_start = g_bar_page * 8;
+        int p_cnt = nbars - p_start;
+        if (p_cnt > 8) p_cnt = 8;
+
         int act_w = (g_w >= 540) ? 148 : 102;
-        int bars_area = tw - act_w - 6;
-        int bar_w = (bars_area - (nbars - 1) * 3) / nbars;
-        if (bar_w < 18) bar_w = 18;
-        for (int b = 0; b < nbars; b++) {
-            int x = L.pad + b * (bar_w + 3);
-            if (hit(px, py, x, L.y_bars, bar_w, L.h_bars)) { g_edit_bar = b; return; }
+        int nav_w = (nbars > 8) ? ((g_w >= 540) ? 26 : 20) : 0;
+        int bx0 = L.pad + (nav_w ? nav_w + 3 : 0);
+        int bars_area = tw - act_w - 6 - (nav_w ? (nav_w + 3) * 2 : 0);
+        int bar_w = (bars_area - (p_cnt - 1) * 3) / p_cnt;
+        if (bar_w < 16) bar_w = 16;
+
+        if (nav_w) {
+            if (hit(px, py, L.pad, L.y_bars, nav_w, L.h_bars) && g_bar_page > 0) {
+                g_bar_page--; g_edit_bar = g_bar_page * 8; return;
+            }
+            int nx = bx0 + p_cnt * (bar_w + 3);
+            if (hit(px, py, nx, L.y_bars, nav_w, L.h_bars) && g_bar_page < max_page) {
+                g_bar_page++; g_edit_bar = g_bar_page * 8; return;
+            }
+        }
+        for (int k = 0; k < p_cnt; k++) {
+            int x = bx0 + k * (bar_w + 3);
+            if (hit(px, py, x, L.y_bars, bar_w, L.h_bars)) { g_edit_bar = p_start + k; return; }
         }
         int ax = L.pad + tw - act_w;
         int mw2 = (act_w - 4) / 2;
@@ -693,7 +755,7 @@ static void handle_pointer(int kind, int px, int py)
     /* 4. Zone principale */
     int wx = L.pad, wy = L.y_work, ww = tw, wh = L.h_work;
     if (!hit(px, py, wx, wy, ww, wh)) return;
-    int spb = st_clampi(g_song.steps_per_bar, 8, ST_MAX_STEPS);
+    int spb = st_bar_steps(&g_song, g_edit_bar);
 
     if (g_tab == TRK_DRUMS) {
         int lbl_w = (g_w >= 540) ? 54 : 36;

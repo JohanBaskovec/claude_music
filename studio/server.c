@@ -37,9 +37,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#define MAX_REQ_BODY  65536
+#define MAX_REQ_BODY 131072
 #define MAX_HDR_BUF   16384
-#define JSON_CAP      65536
+#define JSON_CAP     131072
 #define UNDO_DEPTH       32
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -242,12 +242,14 @@ static void handle_export_wav(int fd)
     pthread_mutex_unlock(&g_mu);
 
     const int sr = 44100;
-    float step_sec = (60.0f / snap.bpm) * 0.25f;
-    int total_steps = snap.bars * snap.steps_per_bar;
-    size_t song_frames = (size_t)((float)total_steps * step_sec * (float)sr);
-    size_t tail_frames = (size_t)(2.2f * (float)sr);
+    double song_sec = 0.0;
+    for (int b = 0; b < snap.bars; b++) {
+        song_sec += (double)st_bar_steps(&snap, b) * (60.0 / (double)st_bar_bpm(&snap, b)) * 0.25;
+    }
+    size_t song_frames = (size_t)(song_sec * (double)sr + 0.5);
+    size_t tail_frames = (size_t)(2.2 * (double)sr);
     size_t total_frames = song_frames + tail_frames;
-    if (total_frames > (size_t)(180 * sr)) total_frames = (size_t)(180 * sr);
+    if (total_frames > (size_t)(240 * sr)) total_frames = (size_t)(240 * sr);
 
     StudioEngine *eng = calloc(1, sizeof(StudioEngine));
     size_t data_bytes = total_frames * 4; /* 2 ch * 16-bit */

@@ -511,13 +511,9 @@ static inline void st_engine_process(StudioEngine *e, const StudioSong *s, float
 
     float sr = e->sr;
     float inv_sr = 1.0f / sr;
-    float bpm = st_clampf(s->bpm, 60.0f, 220.0f);
-    float step_sec = (60.0f / bpm) * 0.25f;
-    double step_samps = (double)step_sec * (double)sr;
 
     int loop_s = s->loop_start < s->bars ? s->loop_start : 0;
     int loop_e = (s->loop_end > loop_s && s->loop_end <= s->bars) ? s->loop_end : s->bars;
-    int spb = (s->steps_per_bar >= 8 && s->steps_per_bar <= ST_MAX_STEPS) ? s->steps_per_bar : 14;
 
     float poly_cut = 280.0f + 1650.0f * s->knobs[KNOB_POLY_CUT];
     float lead_warm = s->knobs[KNOB_LEAD_WARMTH];
@@ -532,10 +528,17 @@ static inline void st_engine_process(StudioEngine *e, const StudioSong *s, float
     float peak_l = 0.0f, peak_r = 0.0f;
 
     for (int f = 0; f < nframes; f++) {
-        /* 1. Avance du séquenceur si en lecture */
+        /* 1. Avance du séquenceur avec métrique et BPM propres à chaque mesure ! */
         if (e->playing) {
+            if (e->cur_bar < loop_s || e->cur_bar >= loop_e) {
+                e->cur_bar = loop_s;
+                e->cur_step = 0;
+            }
+            int spb = st_bar_steps(s, e->cur_bar);
+            float step_sec = (60.0f / st_bar_bpm(s, e->cur_bar)) * 0.25f;
+            double step_samps = (double)step_sec * (double)sr;
+
             if (e->step_phase <= 0.0) {
-                if (e->cur_bar < loop_s || e->cur_bar >= loop_e) e->cur_bar = loop_s;
                 if (e->cur_step < 0 || e->cur_step >= spb) e->cur_step = 0;
                 st_trigger_step(e, s, e->cur_bar, e->cur_step, step_sec);
             }
@@ -547,6 +550,7 @@ static inline void st_engine_process(StudioEngine *e, const StudioSong *s, float
                     e->cur_step = 0;
                     e->cur_bar++;
                     if (e->cur_bar >= loop_e) e->cur_bar = loop_s;
+                    step_sec = (60.0f / st_bar_bpm(s, e->cur_bar)) * 0.25f;
                 }
                 st_trigger_step(e, s, e->cur_bar, e->cur_step, step_sec);
             }

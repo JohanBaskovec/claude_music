@@ -48,8 +48,11 @@ out/%.wav: bin/%
 out/%.mp3: out/%.wav
 	ffmpeg -y -loglevel error -i $< -codec:a libmp3lame -q:a 0 $@
 
-clean:
-	rm -rf bin out/*.wav
+studio:
+	$(MAKE) -C studio all
 
-.PHONY: all clean
+clean:
+	rm -rf bin out/*.wav studio/build
+
+.PHONY: all clean studio
 .PRECIOUS: out/%.wav bin/%

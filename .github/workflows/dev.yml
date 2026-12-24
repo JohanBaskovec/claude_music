@@ -1,0 +1,62 @@
+name: Build studio
+
+on:
+  push:
+    branches: [dev, main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang and lld (wasm-ld)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld
+
+      - name: Build studio.wasm and standalone bin/studio
+        run: make studio
+
+      - name: Smoke test bin/studio (HTTP, auth, patch, SSE, WAV export)
+        run: |
+          set -euo pipefail
+          TOK="ci-smoke-test-token-0123456789abcdef"
+          TMP=$(mktemp -d)
+          STUDIO_TOKEN="$TOK" STUDIO_INSECURE_COOKIE=1 BIND=127.0.0.1:13007 DATA_DIR="$TMP" ./bin/studio &
+          PID=$!
+          trap 'kill $PID 2>/dev/null || true; rm -rf "$TMP"' EXIT
+          sleep 0.4
+          curl -fsS http://127.0.0.1:13007/health | grep -q '"ok":true'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:13007/api/state)" = "401"
+          curl -fsS -H "Authorization: Bearer $TOK" http://127.0.0.1:13007/api/state | grep -q '"bpm":168.00'
+          curl -fsS -H "Authorization: Bearer $TOK" -X POST http://127.0.0.1:13007/api/patch \
+            -d '{"op":"set_bpm","bpm":176}' | grep -q '"bpm":176.00'
+          curl -fsS -H "Authorization: Bearer $TOK" http://127.0.0.1:13007/api/export.wav -o "$TMP/out.wav"
+          test -s "$TMP/out.wav"
+
+      - name: Attest build provenance (dev branch)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: bin/studio
+
+      - name: Publish dev-build release (dev branch)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -czf build.tar.gz -C bin studio
+          SUM=$(sha256sum build.tar.gz | cut -d' ' -f1)
+          printf '%s %s\n' "${GITHUB_SHA}" "${SUM}" > version.txt
+          gh release create dev-build --title "dev-build" --notes "Latest dev build of studio" --prerelease 2>/dev/null || true
+          gh release upload dev-build build.tar.gz --clobber
+          gh release upload dev-build version.txt --clobber

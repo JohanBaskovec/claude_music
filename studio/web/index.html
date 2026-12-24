@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b0e14">
+<title>Studio — claude_music (C/WASM)</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #0b0e14; color: #e8eef8; overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif;
+    overscroll-behavior: none;
+  }
+  #app { display: flex; flex-direction: column; width: 100%; height: 100dvh; }
+  #cv { flex: 1 1 auto; width: 100%; min-height: 0; display: block; touch-action: none; }
+  #bar {
+    flex: 0 0 auto; display: flex; gap: 6px; padding: 6px;
+    background: #141923; border-top: 1px solid #2c364a; align-items: center;
+  }
+  #fb {
+    flex: 1 1 auto; min-width: 0; background: #0b0e14; color: #e8eef8;
+    border: 1px solid #2c364a; border-radius: 6px; padding: 7px 9px; font-size: 13px;
+  }
+  .btn {
+    flex: 0 0 auto; background: #1c2332; color: #e8eef8; border: 1px solid #2c364a;
+    border-radius: 6px; padding: 7px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+    text-decoration: none;
+  }
+  .btn:active { background: #2c364a; }
+  .btn-hi { background: #22c55e; color: #081016; border-color: #22c55e; }
+  #gate {
+    position: fixed; inset: 0; background: rgba(11,14,20,0.96);
+    display: none; align-items: center; justify-content: center; padding: 20px; z-index: 10;
+  }
+  #gate.show { display: flex; }
+  #gate form {
+    width: 100%; max-width: 340px; background: #141923; border: 1px solid #2c364a;
+    border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px;
+  }
+  #gate h2 { margin: 0; font-size: 17px; color: #f5b73b; }
+  #gate p { margin: 0; font-size: 13px; color: #8c9ab5; }
+  #gate input {
+    background: #0b0e14; color: #e8eef8; border: 1px solid #2c364a;
+    border-radius: 8px; padding: 10px 12px; font-size: 15px;
+  }
+  #gerr { color: #f43f5e; font-size: 12px; min-height: 16px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="cv"></canvas>
+  <div id="bar">
+    <input id="fb" type="text" maxlength="240" placeholder="Note / feedback temps reel pour Antigravity...">
+    <button id="sendFb" class="btn btn-hi" type="button">OK</button>
+    <button id="undoBtn" class="btn" type="button">UNDO</button>
+    <a id="wavBtn" class="btn" href="/api/export.wav" download="studio.wav">WAV</a>
+  </div>
+</div>
+<div id="gate">
+  <form id="authForm">
+    <h2>Studio — claude_music</h2>
+    <p>Entre ton jeton d'acces (enregistre une seule fois en cookie securise).</p>
+    <input id="tok" type="password" autocomplete="current-password" placeholder="STUDIO_TOKEN" required>
+    <div id="gerr"></div>
+    <button class="btn btn-hi" type="submit">Ouvrir le studio</button>
+  </form>
+</div>
+<script src="/bridge.js"></script>
+</body>
+</html>

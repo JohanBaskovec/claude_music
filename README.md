@@ -46,6 +46,27 @@ Une partition texte seule se joue aussi avec `bin/play_score partition.txt <bpm>
 Pour créer un morceau : ajouter `songs/<nom>.c` avec un `main(argc, argv)` qui
 écrit un WAV dans `argv[1]`, puis `make`.
 
+## Studio collaboratif temps réel (`studio/`, 100 % C + WASM)
+
+Un DAW web temps réel entièrement écrit en C pur (moteur DSP + interface Canvas compilés en
+WebAssembly sans Emscripten ni libc + serveur HTTP/SSE natif autonome en un seul binaire) :
+
+```sh
+make studio   # compile studio/build/studio.wasm (clang --target=wasm32 + wasm-ld) puis bin/studio
+STUDIO_TOKEN="un-jeton-secret-de-16-caracteres-min" STUDIO_INSECURE_COOKIE=1 BIND=127.0.0.1:3007 ./bin/studio
+```
+
+- **Moteur DSP identique** (`studio/studio_dsp.h`) : compilé à la fois en `wasm32` (Web Audio
+  `AudioWorklet` temps réel dans le navigateur) et en natif (`GET /api/export.wav`), reprenant
+  les 6 instruments de *Labyrinthe* (batterie acoustique/breakcore, piano inharmonique, cordes de
+  chambre, poly analogique Juno BBD, lead modulaire liquide, basse profonde + room/réverbe).
+- **Interface 100 % C** (`studio/studio_ui.c`) : rendu logiciel dans un framebuffer RGBA32 blité
+  sur `<canvas>`, pensé pour le tactile Android (transport `7/8`, `11/8`, `5/4`, `4/4`, séquenceur
+  batterie 8 pistes, piano roll, table de mixage & 8 potentiomètres de timbre, marqueurs par mesure).
+- **Collaboration en direct** (`studio/server.c`) : état partagé (`session.json`), flux SSE
+  (`GET /api/events`) et API JSON (`GET/POST /api/state`, `POST /api/patch`, `POST /api/undo`,
+  `GET /api/export.wav`) sécurisée par Bearer token (`CREDENTIALS_DIRECTORY/studio-token` ou `STUDIO_TOKEN`).
+
 ## Morceaux
 
 - `neon` — *Néons*, synthwave en la mineur, 100 BPM, 2:47.
